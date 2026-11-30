@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-// Initialize standard offline checking
 // Establish global session ID (and primary device ID) on load if missing
 if (!localStorage.getItem('session_id')) {
     const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -411,6 +410,109 @@ function loadDashboard() {
     
     renderAvatarPreview();
     updateBioPreview();
+    renderChessBadges();
+}
+
+function renderChessBadges() {
+    const container = document.getElementById('accountChessBadgesContainer');
+    if (!container) return;
+    let localBadges = {};
+    try { localBadges = JSON.parse(localStorage.getItem('bsms_chess_badges_v1') || '{}') || {}; } catch (e) {}
+    const accountBadges = (currentAccountData && currentAccountData.chessBadges) ? currentAccountData.chessBadges : {};
+    const merged = { ...localBadges, ...accountBadges };
+
+    // Sync any local-only badges up to backend profile
+    const missingRemote = Object.keys(localBadges).filter(k => localBadges[k] && !accountBadges[k]);
+    if (missingRemote.length > 0 && authSession && authSession.loggedIn) {
+        apiFetch('/api/auth', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'recordChessBadge', badges: missingRemote })
+        }).then(res => {
+            if (res && res.chessBadges && currentAccountData) {
+                currentAccountData.chessBadges = res.chessBadges;
+            }
+        }).catch(() => {});
+    }
+
+    const defs = [
+        {
+            id: 'netanyahu',
+            title: 'Netanyahu Slayer',
+            subtitle: 'Defeated Benjamin Netanyahu (10,000 ELO)',
+            img: '/img/bots/netanyahu.png',
+            imgContain: true,
+            unlockedBg: 'linear-gradient(135deg, rgba(187,0,30,0.22), rgba(245,158,11,0.12))',
+            unlockedBorder: 'rgba(245,158,11,0.65)',
+            accent: '#fde68a'
+        },
+        {
+            id: 'david_martinez',
+            title: 'Sandevistan Survivor',
+            subtitle: 'Defeated David Martinez (3,000 ELO)',
+            img: '/img/bots/david_martinez.jpg',
+            imgContain: false,
+            unlockedBg: 'linear-gradient(135deg, rgba(0,240,255,0.18), rgba(74,222,128,0.14))',
+            unlockedBorder: 'rgba(0,240,255,0.65)',
+            accent: '#67e8f9'
+        },
+        {
+            id: 'super_gothamchess',
+            title: 'Gotham Conqueror',
+            subtitle: 'Defeated Super Gothamchess (2,850 ELO)',
+            img: '/img/bots/super_gothamchess.jpg',
+            imgContain: false,
+            unlockedBg: 'linear-gradient(135deg, rgba(245,158,11,0.24), rgba(180,83,9,0.16))',
+            unlockedBorder: 'rgba(250,204,21,0.7)',
+            accent: '#fde047'
+        },
+        {
+            id: 'pirate_token',
+            title: 'Fate Breaker',
+            subtitle: 'Defeated The Pirate Token (3,600 ELO)',
+            img: '/img/bots/pirate_token.png',
+            imgContain: true,
+            unlockedBg: 'linear-gradient(135deg, rgba(168,85,247,0.22), rgba(245,158,11,0.14))',
+            unlockedBorder: 'rgba(192,132,252,0.7)',
+            accent: '#e9d5ff'
+        },
+        {
+            id: 'tom_pearl',
+            title: 'Nutella Nemesis',
+            subtitle: 'Defeated Tom Pearl (2,000 ELO)',
+            img: '/img/bots/tom_pearl.jpg',
+            imgContain: false,
+            unlockedBg: 'linear-gradient(135deg, rgba(146,64,14,0.28), rgba(217,119,6,0.16))',
+            unlockedBorder: 'rgba(217,119,6,0.7)',
+            accent: '#fdba74'
+        },
+        {
+            id: 'diavolo',
+            title: 'Time Eraser',
+            subtitle: 'Defeated Diavolo (2,040 ELO)',
+            img: '/img/bots/diavolo.jpg',
+            imgContain: false,
+            unlockedBg: 'linear-gradient(135deg, rgba(190,18,60,0.28), rgba(136,19,55,0.18))',
+            unlockedBorder: 'rgba(244,63,94,0.75)',
+            accent: '#fda4af'
+        }
+    ];
+
+    container.innerHTML = defs.map(d => {
+        const ts = merged[d.id];
+        const unlocked = Boolean(ts);
+        const dateStr = unlocked && typeof ts === 'number' ? new Date(ts).toLocaleDateString() : '';
+        return `
+        <div style="display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:14px; border:1.5px solid ${unlocked ? d.unlockedBorder : 'var(--border)'}; background:${unlocked ? d.unlockedBg : 'var(--input-bg)'}; opacity:${unlocked ? '1' : '0.58'};">
+            <img src="${d.img}" alt="${d.title}" style="width:44px; height:44px; border-radius:10px; object-fit:${d.imgContain ? 'contain' : 'cover'}; flex-shrink:0; border:1px solid rgba(255,255,255,0.12);">
+            <div style="min-width:0; flex:1;">
+                <div style="font-size:17px; font-weight:bold; color:${unlocked ? d.accent : 'var(--fg)'};">${d.title}</div>
+                <div style="font-size:13px; color:var(--fg2); line-height:1.3;">${d.subtitle}</div>
+                <div style="font-size:12px; margin-top:3px; font-weight:bold; color:${unlocked ? '#4ade80' : 'var(--fg2)'};">
+                    ${unlocked ? ('Unlocked' + (dateStr ? ' · ' + dateStr : '')) : 'Locked — Beat in /chess'}
+                </div>
+            </div>
+        </div>`;
+    }).join('');
 }
 
 function renderBioMarkdown(str) {
@@ -504,7 +606,7 @@ function handleAvatarUpload(e) {
                 if (!blob) return showAlert('Could not prepare this image.');
                 try {
                     const sessionId = localStorage.getItem('session_id') || '';
-                    const ticketResponse = await fetch(`${window.BSMS_MEDIA_ORIGIN}/v1/media-upload-ticket`, {
+                    const ticketResponse = await fetch(`${window.BSMS_MEDIA_ORIGIN || 'https://media.bsms-web.com'}/v1/media-upload-ticket`, {
                         method: 'POST',
                         mode: 'cors',
                         cache: 'no-store',
