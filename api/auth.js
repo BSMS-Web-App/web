@@ -112,8 +112,8 @@ export default async function handler(req, res) {
     const action = req.query.action || payload.action;
     
     // Explicit extraction to support robust session tracking and strict device checking
-    const sessionId = req.headers['x-session-id'];
-    const clientDeviceId = req.headers['x-device-id'];
+    const sessionId = req.headers['x-session-id'] || (payload && typeof payload.sessionId === 'string' ? payload.sessionId : '');
+    const clientDeviceId = req.headers['x-device-id'] || sessionId;
 
     const publicActions = new Set([
         'register', 'login', 'logout', 'removeExpiredBan', 'checkBan',
@@ -262,7 +262,8 @@ export default async function handler(req, res) {
                 await db.ref(`/session_index/${newSessionId}`).set({ uid: targetUid, createdAt: admin.database.ServerValue.TIMESTAMP });
 
                 const { password: _, ...safeProfile } = targetAcc;
-                safeProfile.avatar = mediaUrl(safeProfile.avatar);
+                const resolvedAv = mediaUrl(safeProfile.avatar);
+                safeProfile.avatar = typeof resolvedAv === 'string' ? resolvedAv : '';
                 return res.status(200).json({ success: true, sessionId: newSessionId, uid: targetUid, profile: safeProfile });
             }
 
@@ -305,7 +306,8 @@ export default async function handler(req, res) {
                 if (banCheck.isBanned) return res.status(403).json({ error: 'Banned.', account_status: 'banned', banType: banCheck.banType, reason: banCheck.banReason, ban_expires: banCheck.banExpires });
                 
                 const { password: _, ...safeProfile } = user.account;
-                safeProfile.avatar = mediaUrl(safeProfile.avatar);
+                const resolvedAv = mediaUrl(safeProfile.avatar);
+                safeProfile.avatar = typeof resolvedAv === 'string' ? resolvedAv : '';
                 return res.status(200).json({ profile: safeProfile });
             }
 
@@ -458,9 +460,10 @@ export default async function handler(req, res) {
                     return res.status(401).json({ error: 'Incorrect password.' });
                 }
                 
+                const sessionKeys = Object.keys(user.account.sessions || {});
                 await db.ref(`/accounts/${user.uid}/account_status`).set('deleted');
                 await db.ref(`/accounts/${user.uid}/sessions`).remove();
-                const sessionIndexUpdates = {}; Object.keys(user.account.sessions || {}).forEach(id => { sessionIndexUpdates[`/session_index/${id}`] = null; }); if (Object.keys(sessionIndexUpdates).length) await db.ref().update(sessionIndexUpdates);
+                await Promise.all(sessionKeys.map((sid) => db.ref(`/session_index/${sid}`).remove().catch(() => {})));
                 return res.status(200).json({ success: true });
             }
 
@@ -503,9 +506,9 @@ export default async function handler(req, res) {
 
                 const list = [];
                 for (const [id, acc] of Object.entries(accounts)) {
-                    // Never include banned or deleted accounts
-                    if (bannedOrDeletedUids.has(id)) continue;
-                    if (acc.account_status === 'active' || (!acc.account_status && acc.username)) {
+                    // Never include banned, deleted, or malformed accounts
+                    if (bannedOrDeletedUids.has(id) || !acc || !acc.username) continue;
+                    if (acc.account_status === 'active' || !acc.account_status) {
                         const rawFollowers = acc.followers ? Object.keys(acc.followers) : [];
                         const rawFollowing = acc.following ? Object.keys(acc.following) : [];
 
@@ -513,13 +516,14 @@ export default async function handler(req, res) {
                         const followers = rawFollowers.filter(u => !bannedOrDeletedUids.has(u));
                         const following = rawFollowing.filter(u => !bannedOrDeletedUids.has(u));
                         const isFollowing = myUid ? followers.includes(myUid) : false;
+                        const resolvedAvatar = mediaUrl(acc.avatar || '');
 
                         list.push({
                             uid: id,
-                            username: acc.username,
-                            displayName: acc.displayName || acc.username,
-                            avatar: mediaUrl(acc.avatar || ''),
-                            bio: acc.bio || '',
+                            username: String(acc.username),
+                            displayName: String(acc.displayName || acc.username),
+                            avatar: (typeof resolvedAvatar === 'string' && resolvedAvatar) ? resolvedAvatar : '',
+                            bio: typeof acc.bio === 'string' ? acc.bio : '',
                             role: acc.role || 'user',
                             verified: Boolean(acc.verified),
                             isDeveloper: Boolean(acc.isDeveloper),
@@ -530,6 +534,8 @@ export default async function handler(req, res) {
                             followersList: followers,
                             followingList: following,
                             isFollowing,
+                            chessBadges: (acc.chessBadges && typeof acc.chessBadges === 'object') ? acc.chessBadges : {},
+                            chessStats: (acc.chessStats && typeof acc.chessStats === 'object') ? acc.chessStats : null,
                             hiddenFromDirectory: acc.showInUsersList === false,
                             createdAt: acc.createdAt || null
                         });
@@ -537,6 +543,107 @@ export default async function handler(req, res) {
                 }
 
                 return res.status(200).json({ users: list, myUid });
+            }
+
+            case 'recordChessBadge': {
+                const user = legalUser || await getUserBySession(sessionId);
+                if (!user) return res.status(401).json({ error: 'Unauthorized.' });
+
+                const ALLOWED_BADGES = new Set(['netanyahu', 'david_martinez', 'super_gothamchess', 'pirate_token', 'tom_pearl', 'diavolo']);
+                const incoming = [];
+                if (typeof payload.badge === 'string') incoming.push(payload.badge.trim());
+                if (Array.isArray(payload.badges)) {
+                    for (const b of payload.badges) {
+                        if (typeof b === 'string') incoming.push(b.trim());
+                    }
+                }
+                const valid = incoming.filter(b => ALLOWED_BADGES.has(b));
+                if (valid.length === 0) {
+                    return res.status(400).json({ error: 'Invalid badge identifier.' });
+                }
+
+                const existing = { ...(user.account.chessBadges || {}) };
+                const now = Date.now();
+                const updates = {};
+                for (const b of valid) {
+                    if (!existing[b]) {
+                        existing[b] = now;
+                        updates[`chessBadges/${b}`] = now;
+                    }
+                }
+                if (Object.keys(updates).length > 0) {
+                    await db.ref(`/accounts/${user.uid}`).update(updates);
+                }
+                return res.status(200).json({ success: true, chessBadges: existing });
+            }
+
+            case 'saveChessProgress': {
+                const user = legalUser || await getUserBySession(sessionId);
+                if (!user) return res.status(401).json({ error: 'Unauthorized.' });
+
+                const ALLOWED_BADGES = new Set(['netanyahu', 'david_martinez', 'super_gothamchess', 'pirate_token', 'tom_pearl', 'diavolo']);
+                const updates = {};
+                const curAcc = user.account || {};
+
+                if (payload.chessStats && typeof payload.chessStats === 'object') {
+                    const st = payload.chessStats;
+                    const prev = curAcc.chessStats || {};
+                    const elo = typeof st.elo === 'number' && Number.isFinite(st.elo) ? Math.max(0, Math.round(st.elo)) : (prev.elo || 0);
+                    const wins = typeof st.wins === 'number' && Number.isFinite(st.wins) ? Math.max(0, Math.round(st.wins)) : (prev.wins || 0);
+                    const draws = typeof st.draws === 'number' && Number.isFinite(st.draws) ? Math.max(0, Math.round(st.draws)) : (prev.draws || 0);
+                    const losses = typeof st.losses === 'number' && Number.isFinite(st.losses) ? Math.max(0, Math.round(st.losses)) : (prev.losses || 0);
+                    const streak = typeof st.streak === 'number' && Number.isFinite(st.streak) ? Math.max(0, Math.round(st.streak)) : (prev.streak || 0);
+                    const bestElo = Math.max(
+                        typeof st.bestElo === 'number' && Number.isFinite(st.bestElo) ? Math.max(0, Math.round(st.bestElo)) : 0,
+                        prev.bestElo || 0,
+                        elo
+                    );
+                    updates.chessStats = {
+                        elo,
+                        wins,
+                        draws,
+                        losses,
+                        streak,
+                        bestElo,
+                        updatedAt: typeof st.updatedAt === 'number' ? st.updatedAt : Date.now()
+                    };
+                }
+
+                if (Array.isArray(payload.chessHistory)) {
+                    updates.chessHistory = payload.chessHistory.slice(0, 25);
+                }
+
+                if (Array.isArray(payload.chessFriends)) {
+                    updates.chessFriends = payload.chessFriends
+                        .filter(x => typeof x === 'string' && x.trim())
+                        .map(x => x.trim())
+                        .slice(0, 100);
+                }
+
+                if (payload.chessBadges && typeof payload.chessBadges === 'object') {
+                    const mergedBadges = { ...(curAcc.chessBadges || {}) };
+                    for (const [k, v] of Object.entries(payload.chessBadges)) {
+                        if (ALLOWED_BADGES.has(k) && v && !mergedBadges[k]) {
+                            mergedBadges[k] = typeof v === 'number' ? v : Date.now();
+                        }
+                    }
+                    updates.chessBadges = mergedBadges;
+                }
+
+                if (payload.chessActiveGame !== undefined) {
+                    updates.chessActiveGame = payload.chessActiveGame && typeof payload.chessActiveGame === 'object'
+                        ? payload.chessActiveGame
+                        : null;
+                }
+
+                if (Object.keys(updates).length > 0) {
+                    await db.ref(`/accounts/${user.uid}`).update(updates);
+                }
+                return res.status(200).json({
+                    success: true,
+                    chessStats: updates.chessStats || curAcc.chessStats || null,
+                    chessBadges: updates.chessBadges || curAcc.chessBadges || {}
+                });
             }
 
             case 'follow': {
