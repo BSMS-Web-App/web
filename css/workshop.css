@@ -204,6 +204,7 @@
   font-family: "Press Start 2P", ui-monospace, monospace;
   font-size: 12px;
   color: #ffe6a8;
+  white-space: nowrap;
 }
 
 .ec-icon-button {
@@ -298,6 +299,8 @@
   gap: 7px;
 }
 
+.ec-cards.is-six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
 .ec-card {
   position: relative;
   display: flex;
@@ -320,6 +323,12 @@
 .ec-card:disabled { cursor: not-allowed; filter: grayscale(0.55) brightness(0.72); }
 
 .ec-card.is-can { box-shadow: inset 0 0 0 2px #e8bc62; }
+.ec-card.is-build { background: linear-gradient(180deg, #2c3a24 0%, #1d2417 100%); }
+.ec-card.is-build .ec-card-cost { color: #8ff0b0; }
+.ec-card.is-build .ec-card-cost::before { background: #8ff0b0; }
+.ec-card.is-locked { filter: grayscale(0.6) brightness(0.75); }
+.ec-card.is-locked .ec-card-cost { color: #b79a78; }
+.ec-card.is-locked .ec-card-cost::before { background: #b79a78; }
 
 .ec-card-icon {
   width: 34px;
@@ -658,11 +667,15 @@
   .ec-shop-head span { display: none; }
   .ec-shop { width: calc(100vw - 14px); padding: 7px 8px 8px; }
   .ec-cards {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
     gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding-bottom: 2px;
+    scrollbar-width: none;
   }
-  .ec-card { min-height: 50px; padding: 6px 7px; gap: 6px; }
+  .ec-cards::-webkit-scrollbar { display: none; }
+  .ec-card { flex: 0 0 158px; min-height: 50px; padding: 6px 7px; gap: 6px; }
   .ec-points { display: none; }
   .ec-card-info small { display: none; }
   .ec-card-cost { font-size: 7px; padding: 3px 4px; }
@@ -702,7 +715,8 @@
   .ec-title-keys { margin-top: 10px; }
   .ec-shop-head { display: none; }
   .ec-shop { padding: 6px 7px; width: calc(100vw - 12px); }
-  .ec-card { min-height: 46px; }
+  .ec-cards { overflow-x: auto; scrollbar-width: none; }
+  .ec-card { min-height: 46px; flex: 0 0 158px; }
   .ec-card-info small { display: none; }
   .ec-hint { bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
   .ec-hud { top: 8px; left: 8px; right: 8px; }

@@ -48,10 +48,10 @@
     overlay.setAttribute('aria-labelledby', 'ff-ann-title');
     overlay.innerHTML = `
       <section class="ff-ann-card">
-        <div class="ff-ann-art" role="img" aria-label="Elf and Co., Santa's Workshop: The Midnight Shift"><span class="ff-ann-logo"><small>A CHRISTMAS TALE</small><b>ELF &amp; CO.</b><i></i><em>SANTA'S WORKSHOP · MIDNIGHT SHIFT</em></span></div>
+        <div class="ff-ann-art" role="img" aria-label="Elf and Co., Santa's Workshop tycoon"><span class="ff-ann-logo"><small>A CHRISTMAS TALE</small><b>ELF &amp; CO.</b><i></i><em>SANTA'S WORKSHOP · TYCOON</em></span></div>
         <p class="ff-ann-eyebrow">BSMS WEB · LIMITED-TIME 3D EVENT</p>
-        <h2 id="ff-ann-title">THE WORKSHOP IS <span>OPEN LATE</span></h2>
-        <p class="ff-ann-copy">The Wonderworks went cold at seven o'clock. Make toys, stock the shelves and serve the shoppers to earn enough sparkle to relight Santa's machine before midnight.</p>
+        <h2 id="ff-ann-title">THE WORKSHOP IS <span>OPEN FOR BUSINESS</span></h2>
+        <p class="ff-ann-copy">The Wonderworks has gone cold. Open the shop at Santa's factory, sell what you make, and reinvest the takings in new lines, wider shelves and elf staff until Elf &amp; Co. is the busiest shop on the pole.</p>
         <div class="ff-ann-actions">
           <button type="button" class="ff-ann-play" data-action="play">RUN THE SHOP</button>
           <button type="button" class="ff-ann-dismiss" data-action="dismiss">GOT IT</button>

@@ -3,9 +3,10 @@
  * Copyright © 2026 Jellyfish Jelly
  * SPDX-License-Identifier: AGPL-3.0-only
  *
- * A small shop-management game set in Santa's workshop on Christmas Eve: make
- * toys at the machines, stock the shelves, serve the queue at the counter and
- * earn sparkles to hire elves and relight the Wonderworks before midnight.
+ * A workshop tycoon set in Santa's factory: make toys at the machines, stock
+ * the shelves and serve the queue at the counter, then pour the takings back
+ * into new production lines, wider shelves, faster belts and more elf hands.
+ * There is no closing time and no way to lose — only a bigger shop to build.
  * The world is drawn with the tiny WebGL renderer in js/workshop-engine.js;
  * everything else — shoppers, helpers, upgrades and the HUD — lives here.
  *
@@ -24,19 +25,24 @@
   var mat = FF ? FF.mat : null;
 
   /* ---------------------------------------------------------------- tuning */
-  var GOAL = 24;
-  var SHIFT = 300;            /* seconds from 8 PM to midnight */
-  var START_SPARKLES = 60;
+  var START_COINS = 60;
+  var DAY_SECONDS = 170;      /* one trading day, 8 AM to 8 PM */
   var PLAYER_SPEED = 5.7;
   var CARRY_CAP = 5;
   var SERVE_ZONE = { x: 0.7, z: 6.0, r: 2.9 };
   var PICK_REACH = 2.05;
   var SHELF_REACH = 2.15;
+  var MACHINE_Z = -6.9;
+  var SHELF_Z = -0.6;
+
+  /* Coins earned in total to reach each rank. Rank 5 relights the Wonderworks. */
+  var RANKS = [0, 320, 1100, 3000, 7000];
+  var RANK_TITLES = ['CORNER STALL', 'LITTLE SHOP', 'FACTORY FLOOR', 'POLE FAVOURITE', 'THE WONDERWORKS'];
 
   var TOY = {
-    teddy: { name: 'TEDDY BEAR', short: 'TEDDY', price: 12, color: rgb(0xc98a4b), trim: rgb(0x8a5a2b) },
-    train: { name: 'TOY TRAIN', short: 'TRAIN', price: 15, color: rgb(0xd4402f), trim: rgb(0x8f2318) },
-    doll: { name: 'DOLL', short: 'DOLL', price: 18, color: rgb(0xf2a0b5), trim: rgb(0x8a3a52) }
+    teddy: { name: 'TEDDY BEAR', short: 'TEDDY', price: 14, color: rgb(0xc98a4b), trim: rgb(0x8a5a2b) },
+    train: { name: 'TOY TRAIN', short: 'TRAIN', price: 26, color: rgb(0xd4402f), trim: rgb(0x8f2318) },
+    doll: { name: 'DOLL', short: 'DOLL', price: 44, color: rgb(0xf2a0b5), trim: rgb(0x8a3a52) }
   };
   var TYPE_ORDER = ['teddy', 'train', 'doll'];
 
@@ -79,37 +85,46 @@
   };
 
   /* ---------------------------------------------------------------- layout */
-  var MACHINES = [
-    { type: 'teddy', x: -9.2, z: -6.9 },
-    { type: 'train', x: 0, z: -6.9 },
-    { type: 'doll', x: 9.2, z: -6.9 }
-  ];
-  var SHELVES = [
-    { type: 'teddy', x: -9.2, z: -0.6 },
-    { type: 'train', x: 0, z: -0.6 },
-    { type: 'doll', x: 9.2, z: -0.6 }
+  /* A lane is a machine on the back wall plus the shelf that sells its toys.
+     The teddy line is open on day one; the other two have to be bought. */
+  var LANES = [
+    { type: 'teddy', x: -9.2, build: 0, rank: 1 },
+    { type: 'train', x: 0, build: 480, rank: 2 },
+    { type: 'doll', x: 9.2, build: 1800, rank: 3 }
   ];
   var COUNTER = { x: 0, z: 6.6 };
   var DOOR = { x: -13.4, z: 10.2 };
   var SPAWN = { x: -13.4, z: 9.0 };
   var PLAYER_START = { x: 0, z: 3.0 };
 
+  function upgradeCost(def, level) {
+    return Math.round(def.base * Math.pow(def.growth, level) / 5) * 5;
+  }
+
   var UPGRADES = [
     {
-      id: 'stocker', name: 'HIRE STOCKER', desc: 'Stocks the shelves for you', max: 2, costs: [150, 260],
+      id: 'stocker', name: 'HIRE STOCKER', desc: 'An elf stocks the shelves', max: 4, base: 120, growth: 1.85,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="2" width="12" height="5" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="8" y="8" width="14" height="7" fill="#f1caa1" stroke="#0e0704" stroke-width="2"/><circle cx="12" cy="11" r="1" fill="#1a1210"/><circle cx="18" cy="11" r="1" fill="#1a1210"/><rect x="6" y="16" width="18" height="11" fill="#2f7a52" stroke="#0e0704" stroke-width="2"/><rect x="12" y="19" width="6" height="8" fill="#f7ead0" stroke="#0e0704" stroke-width="1.5"/><rect x="2" y="22" width="8" height="7" fill="#c98a4b" stroke="#0e0704" stroke-width="2"/></svg>'
     },
     {
-      id: 'cashier', name: 'HIRE CASHIER', desc: 'Serves the queue while you stock', max: 1, costs: [210],
+      id: 'cashier', name: 'HIRE CASHIER', desc: 'An elf runs the register', max: 2, base: 320, growth: 2.6,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="10" y="2" width="12" height="5" fill="#c33a30" stroke="#0e0704" stroke-width="2"/><rect x="9" y="8" width="13" height="7" fill="#f1caa1" stroke="#0e0704" stroke-width="2"/><circle cx="13" cy="11" r="1" fill="#1a1210"/><circle cx="19" cy="11" r="1" fill="#1a1210"/><rect x="7" y="16" width="17" height="11" fill="#2f7a52" stroke="#0e0704" stroke-width="2"/><circle cx="25" cy="23" r="5" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="24" y="20" width="2" height="6" fill="#8f5f13"/></svg>'
     },
     {
-      id: 'tune', name: 'MACHINE TUNE-UP', desc: 'Toys finish faster', max: 3, costs: [130, 180, 240],
+      id: 'tune', name: 'MACHINE TUNE-UP', desc: 'All machines run faster', max: 6, base: 90, growth: 1.62,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#1a1210"/><rect x="14" y="1" width="4" height="6" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="14" y="25" width="4" height="6" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="1" y="14" width="6" height="4" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="25" y="14" width="6" height="4" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/></svg>'
     },
     {
-      id: 'shelf', name: 'WIDER SHELVES', desc: '+2 slots on every shelf', max: 2, costs: [110, 160],
+      id: 'shelf', name: 'WIDER SHELVES', desc: '+2 slots on every shelf', max: 3, base: 140, growth: 2,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" fill="#8a5a32" stroke="#0e0704" stroke-width="2"/><rect x="5" y="8" width="22" height="3" fill="#f7ead0"/><rect x="5" y="18" width="22" height="3" fill="#f7ead0"/><rect x="7" y="11" width="5" height="7" fill="#ffc247" stroke="#0e0704" stroke-width="1.5"/><rect x="14" y="11" width="5" height="7" fill="#c33a30" stroke="#0e0704" stroke-width="1.5"/><rect x="21" y="11" width="4" height="7" fill="#2f7a52" stroke="#0e0704" stroke-width="1.5"/><rect x="8" y="21" width="6" height="5" fill="#f2a0b5" stroke="#0e0704" stroke-width="1.5"/><rect x="18" y="21" width="6" height="5" fill="#9fd8f2" stroke="#0e0704" stroke-width="1.5"/></svg>'
+    },
+    {
+      id: 'price', name: 'PRICE TAGS', desc: '+15% on every sale', max: 5, base: 200, growth: 2.1,
+      icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="18" height="18" fill="#f7ead0" stroke="#0e0704" stroke-width="2" transform="rotate(-8 13 13)"/><rect x="20" y="20" width="9" height="9" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><circle cx="10" cy="10" r="2" fill="#c33a30"/><rect x="8" y="16" width="10" height="2" fill="#8a5a2b"/><rect x="8" y="19" width="7" height="2" fill="#8a5a2b"/></svg>'
+    },
+    {
+      id: 'ads', name: 'MARKETING', desc: 'More shoppers, more often', max: 4, base: 160, growth: 2.2,
+      icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 12h6l10-6v20l-10-6H4z" fill="#c33a30" stroke="#0e0704" stroke-width="2"/><rect x="20" y="12" width="6" height="8" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="26" y="9" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="26" y="15" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="26" y="21" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="8" y="18" width="4" height="8" fill="#8a5a2b" stroke="#0e0704" stroke-width="2"/></svg>'
     }
   ];
 
@@ -135,10 +150,12 @@
     ui.bannerTitle = $('ec-banner-title');
     ui.bannerSub = $('ec-banner-sub');
     ui.hud = $('ec-hud');
-    ui.sparkles = $('ec-sparkles');
-    ui.deliv = $('ec-deliv');
+    ui.coins = $('ec-coins');
+    ui.earned = $('ec-earned');
     ui.goal = $('ec-goal');
+    ui.rank = $('ec-rank');
     ui.progress = $('ec-progress');
+    ui.day = $('ec-day');
     ui.clock = $('ec-clock');
     ui.pauseButton = $('ec-pause');
     ui.hint = $('ec-hint');
@@ -151,14 +168,7 @@
     ui.resume = $('ec-resume');
     ui.pauseRestart = $('ec-pause-restart');
     ui.pauseTitle = $('ec-pause-title');
-    ui.end = $('ec-end');
-    ui.endEyebrow = $('ec-end-eyebrow');
-    ui.endTitle = $('ec-end-title');
-    ui.endCopy = $('ec-end-copy');
-    ui.endStats = $('ec-end-stats');
-    ui.again = $('ec-again');
     ui.fallback = $('ec-fallback');
-    if (ui.goal) ui.goal.textContent = String(GOAL);
   }
 
   /* ---------------------------------------------------------------- renderer */
@@ -428,9 +438,11 @@
   var game = {
     mode: 'title',
     clock: 0,
-    sparkles: START_SPARKLES,
+    day: 1,
+    coins: START_COINS,
     earned: 0,
-    deliveries: 0,
+    dayEarned: 0,
+    gifts: 0,
     missed: 0,
     paused: false,
     machines: [],
@@ -441,17 +453,15 @@
     floats: [],
     sparks: [],
     confetti: [],
-    upgrades: { stocker: 0, cashier: 0, tune: 0, shelf: 0 },
+    upgrades: { tune: 0, shelf: 0, stocker: 0, cashier: 0, price: 0, ads: 0 },
     spawnT: 2.2,
     serveT: 0,
     pickT: 0,
     stockT: 0,
     soldT: 0,
     nextId: 1,
-    endWin: false,
-    endShown: false,
-    endTimer: 0,
-    streak: 0
+    rank: 1,
+    built: { teddy: true }
   };
 
   var player = {
@@ -466,12 +476,44 @@
   var botOn = false;
   var bannerTimer = 0;
 
+  function money(n) {
+    return '$' + Math.floor(n).toLocaleString('en-US');
+  }
+
+  /* Build the floor from the lanes the player has paid for. */
+  function rebuildStations() {
+    var previous = {};
+    for (var k = 0; k < game.machines.length; k++) previous[game.machines[k].type] = game.machines[k];
+    for (var j = 0; j < game.shelves.length; j++) previous['shelf:' + game.shelves[j].type] = game.shelves[j];
+    game.machines = [];
+    game.shelves = [];
+    for (var i = 0; i < LANES.length; i++) {
+      var lane = LANES[i];
+      if (!game.built[lane.type]) continue;
+      var oldMachine = previous[lane.type];
+      var oldShelf = previous['shelf:' + lane.type];
+      game.machines.push({
+        type: lane.type, x: lane.x, z: MACHINE_Z,
+        tray: oldMachine ? oldMachine.tray : [],
+        timer: oldMachine ? oldMachine.timer : machineRate() * 0.6,
+        pulse: 0
+      });
+      game.shelves.push({
+        type: lane.type, x: lane.x, z: SHELF_Z,
+        stock: oldShelf ? oldShelf.stock : 2,
+        cap: shelfCap()
+      });
+    }
+  }
+
   function resetRun() {
     game.mode = 'title';
     game.clock = 0;
-    game.sparkles = START_SPARKLES;
+    game.day = 1;
+    game.coins = START_COINS;
     game.earned = 0;
-    game.deliveries = 0;
+    game.dayEarned = 0;
+    game.gifts = 0;
     game.missed = 0;
     game.paused = false;
     game.customers = [];
@@ -480,23 +522,15 @@
     game.floats = [];
     game.sparks = [];
     game.confetti = [];
-    game.upgrades = { stocker: 0, cashier: 0, tune: 0, shelf: 0 };
+    game.upgrades = { tune: 0, shelf: 0, stocker: 0, cashier: 0, price: 0, ads: 0 };
+    game.built = { teddy: true };
+    game.rank = 1;
     game.spawnT = 2.2;
     game.serveT = 0;
     game.pickT = 0;
     game.stockT = 0;
     game.soldT = 0;
-    game.snowT = 0;
-    game.endWin = false;
-    game.endShown = false;
-    game.endTimer = 0;
-    game.streak = 0;
-    game.machines = MACHINES.map(function (m) {
-      return { type: m.type, x: m.x, z: m.z, tray: [m.type], timer: machineRate() * 0.6, pulse: 0 };
-    });
-    game.shelves = SHELVES.map(function (s) {
-      return { type: s.type, x: s.x, z: s.z, stock: 2, cap: shelfCap() };
-    });
+    rebuildStations();
     player.x = PLAYER_START.x;
     player.z = PLAYER_START.z;
     player.yaw = 0.2;
@@ -504,8 +538,6 @@
     player.anim = 0;
     player.target = null;
     player.boost = 1;
-    clearTimeout(game.endTimeout);
-    ui.end.hidden = true;
     ui.pauseScreen.hidden = true;
     ui.shop.hidden = true;
     ui.banner.hidden = true;
@@ -522,7 +554,7 @@
     ui.hud.hidden = false;
     ui.hint.hidden = false;
     ui.shop.hidden = false;
-    banner('OPEN FOR BUSINESS', 'MAKE TOYS · STOCK SHELVES · SERVE THE QUEUE');
+    banner('OPEN FOR BUSINESS', 'MAKE A TOY · SELL IT · BUY SOMETHING BETTER');
     syncHud();
     updateHint();
   }
@@ -544,39 +576,8 @@
     ui.hint.hidden = game.paused;
   }
 
-  function endRun(win) {
-    if (game.mode !== 'playing') return;
-    game.mode = win ? 'victory' : 'defeat';
-    game.endWin = !!win;
-    game.endTimer = 0.8;
-    clearTimeout(game.endTimeout);
-    game.endTimeout = setTimeout(showEnd, 900);
-    ui.shop.hidden = true;
-    ui.hint.hidden = true;
-    ui.pauseScreen.hidden = true;
-    syncHud();
-    banner(win ? 'THE MACHINE WAKES' : 'MIDNIGHT', win ? 'THE WONDERWORKS ROARS BACK TO LIFE' : 'THE SLEIGH LEAVES WITHOUT YOU');
-    if (win) seedConfetti();
-  }
-
-  function showEnd() {
-    if (game.endShown) return;
-    if (game.mode !== 'victory' && game.mode !== 'defeat') return;
-    game.endShown = true;
-    var win = game.endWin;
-    ui.endEyebrow.textContent = win ? 'MIDNIGHT · THE WONDERWORKS' : 'MIDNIGHT · THE SLEIGH WAITS';
-    ui.endTitle.textContent = win ? 'CHRISTMAS HAPPENS' : 'THE MACHINE STAYS COLD';
-    ui.endCopy.textContent = win
-      ? 'At 11:59 the Wonderworks coughs, shudders and roars back to life, filling the workshop with the smell of pine and warm solder. The first toy off the belt is a teddy bear. Nobody is surprised. The sleigh is packed with a minute to spare.'
-      : 'The clock strikes twelve with ' + game.deliveries + ' gifts sold. Santa loads what he can, thanks you kindly, and drives off into the snow. The Wonderworks stays quiet until next year — but there is always another shift.';
-    ui.endStats.innerHTML =
-      '<span>GIFTS SOLD <b>' + game.deliveries + '/' + GOAL + '</b></span>' +
-      '<span>SPARKLES EARNED <b>' + game.earned + '</b></span>' +
-      '<span>SHOPPERS MISSED <b>' + game.missed + '</b></span>' +
-      '<span>HELPERS HIRED <b>' + (game.upgrades.stocker + game.upgrades.cashier) + '</b></span>';
-    ui.end.hidden = false;
-    ui.hud.hidden = true;
-  }
+  /* There is no closing time and no losing here: the shop keeps trading, the
+     day clock rolls over and the only score is what the workshop is worth. */
 
   /* ---------------------------------------------------------------- HUD */
   function setText(el, text) {
@@ -584,34 +585,52 @@
   }
 
   function clockLabel() {
-    var t = clamp(game.clock / SHIFT, 0, 1);
-    var minutes = Math.floor(t * 240);
+    var t = clamp(game.clock / DAY_SECONDS, 0, 1);
+    var minutes = Math.floor(t * 720);
     var hour = 8 + Math.floor(minutes / 60);
     var minute = minutes % 60;
-    var suffix = hour >= 12 ? 'AM' : 'PM';
+    var suffix = hour >= 12 ? 'PM' : 'AM';
     var shown = ((hour + 11) % 12) + 1;
     return shown + ':' + (minute < 10 ? '0' + minute : minute) + ' ' + suffix;
   }
 
   function syncHud() {
-    if (!ui.sparkles) return;
-    setText(ui.sparkles, String(Math.floor(game.sparkles)));
-    setText(ui.deliv, String(game.deliveries));
+    if (!ui.coins) return;
+    setText(ui.coins, money(game.coins));
+    setText(ui.day, 'DAY ' + game.day);
     setText(ui.clock, clockLabel());
-    var pct = clamp(game.deliveries / GOAL, 0, 1) * 100;
+    var lastRank = RANKS.length - 1;
+    var rankName = RANK_TITLES[Math.min(game.rank, RANK_TITLES.length) - 1];
+    setText(ui.rank, view.w < 720 ? 'RANK ' + game.rank : 'RANK ' + game.rank + ' · ' + rankName);
+    var goal = RANKS[game.rank] || RANKS[lastRank];
+    var base = RANKS[game.rank - 1] || 0;
+    setText(ui.earned, money(game.rank >= RANKS.length ? goal : game.earned));
+    setText(ui.goal, money(goal));
+    var pct = clamp((game.earned - base) / Math.max(1, goal - base), 0, 1) * 100;
     ui.progress.style.width = pct + '%';
-    // data attribute for possible CSS hooks / tests
     ui.progress.setAttribute('data-pct', String(Math.round(pct)));
     syncCards();
-    if (game.mode === 'playing') ui.clock.classList.toggle('urgent', SHIFT - game.clock < 45);
+    if (game.mode === 'playing') ui.clock.classList.toggle('urgent', DAY_SECONDS - game.clock < 30);
   }
 
   function machineRate() {
-    return Math.max(2.1, 4.6 - game.upgrades.tune * 0.8);
+    return Math.max(1.5, 4.4 - game.upgrades.tune * 0.5);
   }
 
   function shelfCap() {
     return 5 + game.upgrades.shelf * 2;
+  }
+
+  function priceFor(type) {
+    return Math.round(TOY[type].price * (1 + game.upgrades.price * 0.15));
+  }
+
+  function customerCap() {
+    return 3 + game.rank;
+  }
+
+  function spawnInterval() {
+    return Math.max(1.5, 6.2 - (game.rank - 1) * 0.45 - game.upgrades.ads * 0.7);
   }
 
   function helperCount(kind) {
@@ -620,87 +639,161 @@
     return n;
   }
 
+  var BUILD_ICON = '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="12" width="26" height="10" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="6" y="6" width="10" height="7" fill="#c33a30" stroke="#0e0704" stroke-width="2"/><rect x="19" y="4" width="8" height="9" fill="#2f7a52" stroke="#0e0704" stroke-width="2"/><circle cx="7" cy="25" r="3" fill="#1a1210"/><circle cx="25" cy="25" r="3" fill="#1a1210"/><rect x="12" y="15" width="8" height="3" fill="#ffc247"/></svg>';
+  var cardDefs = [];
+
+  function cardList() {
+    var list = [];
+    for (var i = 1; i < LANES.length; i++) {
+      var lane = LANES[i];
+      if (game.built[lane.type]) continue;
+      list.push({
+        id: 'build:' + lane.type,
+        kind: 'build',
+        lane: lane,
+        name: 'OPEN ' + TOY[lane.type].short + ' LINE',
+        desc: 'New machine + shelf · ' + money(priceFor(lane.type)) + ' a gift',
+        cost: lane.build,
+        max: 1,
+        icon: BUILD_ICON
+      });
+    }
+    for (var u = 0; u < UPGRADES.length; u++) list.push(UPGRADES[u]);
+    return list;
+  }
+
   function renderCards() {
-    if (!ui.cards || ui.cards.childElementCount) return;
+    if (!ui.cards) return;
+    cardDefs = cardList();
     var html = '';
-    for (var i = 0; i < UPGRADES.length; i++) {
-      var u = UPGRADES[i];
+    for (var i = 0; i < cardDefs.length; i++) {
+      var def = cardDefs[i];
       var pips = '';
-      if (u.max > 1) {
+      if (def.max > 1) {
         pips = '<span class="ec-card-pips">';
-        for (var p = 0; p < u.max; p++) pips += '<i></i>';
+        for (var p = 0; p < def.max; p++) pips += '<i></i>';
         pips += '</span>';
       }
-      html += '<button class="ec-card" type="button" data-upgrade="' + u.id + '">' +
-        '<span class="ec-card-icon">' + u.icon + '</span>' +
-        '<span class="ec-card-info"><b>' + u.name + '</b><small>' + u.desc + '</small></span>' +
-        '<span class="ec-card-cost">' + u.costs[0] + '</span>' + pips + '</button>';
+      html += '<button class="ec-card' + (def.kind === 'build' ? ' is-build' : '') + '" type="button" data-card="' + def.id + '">' +
+        '<span class="ec-card-icon">' + def.icon + '</span>' +
+        '<span class="ec-card-info"><b>' + def.name + '</b><small>' + def.desc + '</small></span>' +
+        '<span class="ec-card-cost"></span>' + pips + '</button>';
     }
     ui.cards.innerHTML = html;
-    ui.cards.addEventListener('click', function (ev) {
-      var card = ev.target && ev.target.closest ? ev.target.closest('.ec-card') : null;
-      if (!card) return;
-      buyUpgrade(card.getAttribute('data-upgrade'));
-    });
+    ui.cards.classList.toggle('is-six', cardDefs.length === 6);
+    syncCards();
   }
 
   function syncCards() {
-    if (!ui.cards) return;
+    if (!ui.cards || !cardDefs.length) return;
     var cards = ui.cards.querySelectorAll('.ec-card');
     for (var i = 0; i < cards.length; i++) {
       var card = cards[i];
       var def = null;
-      for (var u = 0; u < UPGRADES.length; u++) if (UPGRADES[u].id === card.getAttribute('data-upgrade')) def = UPGRADES[u];
+      for (var d = 0; d < cardDefs.length; d++) if (cardDefs[d].id === card.getAttribute('data-card')) def = cardDefs[d];
       if (!def) continue;
-      var level = game.upgrades[def.id];
-      var maxed = level >= def.max;
-      var cost = maxed ? 0 : def.costs[level];
+      var isBuild = def.kind === 'build';
+      var level = isBuild ? 0 : game.upgrades[def.id];
+      var maxed = !isBuild && level >= def.max;
+      var cost = isBuild ? def.cost : upgradeCost(def, level);
+      var locked = isBuild && game.rank < def.lane.rank;
       var costEl = card.querySelector('.ec-card-cost');
-      costEl.textContent = maxed ? 'MAX' : String(cost);
+      costEl.textContent = maxed ? 'MAX' : locked ? 'RANK ' + def.lane.rank : money(cost);
       costEl.classList.toggle('is-max', maxed);
-      card.classList.toggle('is-can', !maxed && game.sparkles >= cost);
-      card.disabled = maxed || game.mode !== 'playing' || game.sparkles < cost;
+      card.classList.toggle('is-locked', locked);
+      card.classList.toggle('is-can', !maxed && !locked && game.coins >= cost);
+      card.disabled = maxed || locked || game.mode !== 'playing' || game.paused || game.coins < cost;
       var pips = card.querySelectorAll('.ec-card-pips i');
       for (var p = 0; p < pips.length; p++) pips[p].classList.toggle('on', p < level);
     }
   }
 
-  function buyUpgrade(id) {
+  function buyCard(id) {
     if (game.mode !== 'playing' || game.paused) return;
     var def = null;
-    for (var i = 0; i < UPGRADES.length; i++) if (UPGRADES[i].id === id) def = UPGRADES[i];
+    for (var i = 0; i < cardDefs.length; i++) if (cardDefs[i].id === id) def = cardDefs[i];
     if (!def) return;
-    var level = game.upgrades[id];
+    if (def.kind === 'build') { buildLane(def.lane); return; }
+    var level = game.upgrades[def.id];
     if (level >= def.max) return;
-    var cost = def.costs[level];
-    if (game.sparkles < cost) {
-      flashHint('NOT ENOUGH SPARKLES — SELL A FEW MORE GIFTS');
+    var cost = upgradeCost(def, level);
+    if (game.coins < cost) {
+      flashHint('NOT ENOUGH COINS — SELL A FEW MORE GIFTS');
       return;
     }
-    game.sparkles -= cost;
-    game.upgrades[id] = level + 1;
-    if (id === 'stocker') {
+    game.coins -= cost;
+    game.upgrades[def.id] = level + 1;
+    if (def.id === 'stocker') {
       spawnHelper('stocker');
       banner('STOCKER CLOCKED IN', 'THE SHELVES WILL LOOK AFTER THEMSELVES');
-    } else if (id === 'cashier') {
+    } else if (def.id === 'cashier') {
       spawnHelper('cashier');
       banner('CASHIER CLOCKED IN', 'THE QUEUE IS COVERED');
-    } else if (id === 'tune') {
+    } else if (def.id === 'tune') {
       banner('MACHINES TUNED', 'TOYS FINISH FASTER');
-    } else if (id === 'shelf') {
+    } else if (def.id === 'shelf') {
       for (var s = 0; s < game.shelves.length; s++) game.shelves[s].cap = shelfCap();
       banner('SHELVES WIDENED', '+2 SLOTS ON EVERY SHELF');
+    } else if (def.id === 'price') {
+      banner('PRICE TAGS RAISED', '+' + (game.upgrades.price * 15) + '% ON EVERY GIFT');
+    } else if (def.id === 'ads') {
+      banner('MARKETING PUSH', 'MORE SHOPPERS ARE FINDING THE DOOR');
     }
-    addFloat(player.x, 2.9, player.z, '-' + cost, '#ffc247');
+    addFloat(player.x, 2.9, player.z, '-' + money(cost), '#ffc247');
     syncHud();
     renderCards();
+  }
+
+  function buildLane(lane) {
+    if (game.rank < lane.rank) {
+      flashHint('REACH RANK ' + lane.rank + ' TO OPEN THE ' + TOY[lane.type].short + ' LINE');
+      return;
+    }
+    if (game.coins < lane.build) {
+      flashHint('THE ' + TOY[lane.type].short + ' LINE COSTS ' + money(lane.build));
+      return;
+    }
+    game.coins -= lane.build;
+    game.built[lane.type] = true;
+    rebuildStations();
+    var machine = null;
+    for (var i = 0; i < game.machines.length; i++) if (game.machines[i].type === lane.type) machine = game.machines[i];
+    if (machine) machine.tray.push(lane.type);
+    addFloat(lane.x, 2.6, MACHINE_Z + 1.2, 'LINE OPEN', '#8ff0b0');
+    banner(TOY[lane.type].short + ' LINE OPEN', 'A NEW MACHINE AND SHELF ARE ON THE FLOOR');
+    syncHud();
+    renderCards();
+  }
+
+  /* Rank is the tycoon's scoreboard: every coin earned counts, and passing a
+     threshold unlocks a bigger shop. The last rank relights the Wonderworks. */
+  function checkRank() {
+    while (game.rank < RANKS.length && game.earned >= RANKS[game.rank]) {
+      game.rank += 1;
+      renderCards();
+      if (game.rank >= RANKS.length) {
+        seedConfetti();
+        banner('THE WONDERWORKS WAKES', 'RANK 5 · CHRISTMAS IS BACK ON — KEEP TRADING');
+      } else {
+        banner('RANK ' + game.rank + ' · ' + RANK_TITLES[game.rank - 1], 'NEW LINES AND UPGRADES HAVE OPENED');
+      }
+    }
+  }
+
+  function closeDay() {
+    var taken = game.dayEarned;
+    game.day += 1;
+    game.clock -= DAY_SECONDS;
+    game.dayEarned = 0;
+    banner('DAY ' + (game.day - 1) + ' CLOSED', money(taken) + ' IN THE TILL · OPEN AGAIN');
+    syncHud();
   }
 
   /* ---------------------------------------------------------------- entities */
   function spawnHelper(kind) {
     if (kind === 'cashier') {
       game.helpers.push({
-        kind: 'cashier', x: -1.9, z: 7.9, yaw: Math.PI, anim: 0, moving: false,
+        kind: 'cashier', x: 1.7, z: 5.9, yaw: 0, anim: 0, moving: false,
         sack: [], role: 'helper', seed: Math.random() * TAU
       });
       return;
@@ -770,12 +863,12 @@
 
   function collide(ent, radius) {
     var rects = [
-      [-9.2, -6.9, 1.9, 1.0], [0, -6.9, 1.9, 1.0], [9.2, -6.9, 1.9, 1.0],
-      [-9.2, -0.6, 2.1, 0.75], [0, -0.6, 2.1, 0.75], [9.2, -0.6, 2.1, 0.75],
       [COUNTER.x, COUNTER.z, 4.7, 0.85],
       [14.4, -7.2, 2.4, 2.2],
       [COUNTER.x - 5.6, 7.6, 1.7, 0.9]
     ];
+    for (var mi = 0; mi < game.machines.length; mi++) rects.push([game.machines[mi].x, MACHINE_Z, 1.9, 1.0]);
+    for (var si = 0; si < game.shelves.length; si++) rects.push([game.shelves[si].x, SHELF_Z, 2.1, 0.75]);
     for (var i = 0; i < rects.length; i++) {
       var r = rects[i];
       var dx = ent.x - r[0], dz = ent.z - r[1];
@@ -881,7 +974,6 @@
       player.yaw = Math.atan2(dx, dz);
       player.moving = true;
       player.anim += 0.33;
-      collide(player, 0.55);
     } else {
       player.moving = false;
     }
@@ -940,8 +1032,8 @@
   function updateShoppers(dt) {
     game.spawnT -= dt;
     if (game.spawnT <= 0 && game.mode === 'playing') {
-      if (game.customers.length < 7 && game.clock < SHIFT - 14) spawnCustomer();
-      game.spawnT = Math.max(3.0, 7.4 - game.deliveries * 0.15);
+      if (game.customers.length < customerCap()) spawnCustomer();
+      game.spawnT = spawnInterval();
     }
 
     for (var i = game.customers.length - 1; i >= 0; i--) {
@@ -999,21 +1091,18 @@
         if (c.wait <= 0) {
           c.state = 'leaving';
           c.happy = true;
-          game.sparkles += TOY[c.toy].price;
-          game.earned += TOY[c.toy].price;
-          game.deliveries += 1;
+          var pay = priceFor(c.toy);
+          game.coins += pay;
+          game.earned += pay;
+          game.dayEarned += pay;
+          game.gifts += 1;
           game.soldT = 0.4;
-          addFloat(c.x, 2.9, c.z, '+' + TOY[c.toy].price, '#ffd76a');
+          addFloat(c.x, 2.9, c.z, '+' + money(pay), '#ffd76a');
           spawnSparks(c.x, 2.4, c.z, TOY[c.toy].color);
+          checkRank();
           syncHud();
           updateHint();
-          if (game.deliveries >= GOAL) {
-            endRun(true);
-          } else if (game.deliveries === Math.floor(GOAL * 0.5)) {
-            banner('HALFWAY THERE', 'THE WONDERWORKS IS STARTING TO HUM');
-          } else if (game.deliveries === 1) {
-            banner('FIRST SALE', 'SPEND SPARKLES ON ELF HELP BELOW');
-          }
+          if (game.gifts === 1) banner('FIRST SALE', 'REINVEST THE COINS IN THE SHOP RAIL');
         }
       } else if (c.state === 'leaving') {
         var bye = moveToward(c, DOOR.x, DOOR.z, 3.6, dt);
@@ -1058,7 +1147,7 @@
       h.anim += h.moving ? dt * 8 : dt * 1.5;
       if (h.kind === 'cashier') {
         h.moving = false;
-        h.yaw = Math.PI;
+        h.yaw = 0;
         continue;
       }
       h.cool = Math.max(0, (h.cool || 0) - dt);
@@ -1088,14 +1177,14 @@
       }
       if (!goal) {
         goal = { x: h.x + (Math.random() - 0.5) * 0.2, z: h.z };
-        h.cool = 0.5;
+        if (h.cool <= 0) h.cool = 0.5;
       }
       moveToward(h, goal.x, goal.z, 4.2, dt);
       if (goal.machine && Math.hypot(h.x - goal.machine.x, h.z - (goal.machine.z + 1.4)) < 1.8) {
         while (goal.machine.tray.length && h.sack.length < 3) h.sack.push(goal.machine.tray.pop());
         h.cool = 0.25;
       }
-      if (goal.shelf) {
+      if (goal.shelf && Math.hypot(h.x - goal.shelf.x, h.z - (goal.shelf.z + 1.8)) < 2.4) {
         for (var k = 0; k < h.sack.length; k++) {
           if (h.sack[k] === goal.shelf.type && goal.shelf.stock < goal.shelf.cap) {
             h.sack.splice(k, 1);
@@ -1189,7 +1278,7 @@
 
   function updateHint() {
     if (!ui.hint) return;
-    if (game.mode !== 'playing' || game.paused || game.endShown) { ui.hint.hidden = true; return; }
+    if (game.mode !== 'playing' || game.paused) { ui.hint.hidden = true; return; }
     if (performance.now() < hintFlashUntil) return;
     ui.hint.hidden = false;
     setText(ui.hintText, hintText());
@@ -1455,7 +1544,7 @@
       ctx.fillRect(0, 0, view.w, view.h);
     }
 
-    if (game.mode === 'playing' || game.mode === 'victory' || game.mode === 'defeat') {
+    if (game.mode === 'playing') {
       /* Station labels. */
       for (var m = 0; m < game.machines.length; m++) {
         var mm = game.machines[m];
@@ -1469,6 +1558,16 @@
         var sh = game.shelves[s];
         var sp = project(sh.x, 3.35, sh.z + 0.1);
         if (sp) chip(ctx, sp.x, sp.y, TOY[sh.type].short + ' ' + sh.stock + '/' + sh.cap, sh.stock ? '#8ff0b0' : '#ff8a7a');
+      }
+
+      /* Empty lanes advertise what the next purchase builds. */
+      for (var li = 1; li < LANES.length; li++) {
+        var lane = LANES[li];
+        if (game.built[lane.type]) continue;
+        var lp = project(lane.x, 1.9, MACHINE_Z + 1.3);
+        if (!lp) continue;
+        var locked = game.rank < lane.rank;
+        chip(ctx, lp.x, lp.y, TOY[lane.type].short + ' LINE · ' + (locked ? 'RANK ' + lane.rank : money(lane.build)), locked ? '#b79a78' : '#8ff0b0');
       }
 
       /* Patience rings above queued shoppers. */
@@ -1548,7 +1647,7 @@
       }
     }
 
-    if (game.mode === 'victory' || (game.mode === 'defeat')) {
+    if (game.confetti.length) {
       for (var cf = 0; cf < game.confetti.length; cf++) {
         var pcs = game.confetti[cf];
         ctx.save();
@@ -1604,11 +1703,7 @@
   function step(dt) {
     if (game.mode !== 'playing' || game.paused) return;
     game.clock += dt;
-    if (game.clock >= SHIFT) {
-      game.clock = SHIFT;
-      endRun(false);
-      return;
-    }
+    if (game.clock >= DAY_SECONDS) closeDay();
     if (botOn) botInput();
     else playerInput(dt);
     updateMachines(dt);
@@ -1712,7 +1807,11 @@
     ui.resume.addEventListener('click', function () { setPaused(false); });
     ui.pauseRestart.addEventListener('click', startRun);
     ui.pauseTitle.addEventListener('click', quitToTitle);
-    ui.again.addEventListener('click', startRun);
+    ui.cards.addEventListener('click', function (ev) {
+      var card = ev.target && ev.target.closest ? ev.target.closest('.ec-card') : null;
+      if (!card) return;
+      buyCard(card.getAttribute('data-card'));
+    });
   }
 
   /* ---------------------------------------------------------------- loop */
@@ -1726,13 +1825,6 @@
         var steps = Math.min(4, Math.max(1, Math.ceil(dt / 0.034)));
         for (var i = 0; i < steps; i++) step(dt / steps);
       }
-    }
-    if (game.mode === 'victory' || game.mode === 'defeat') {
-      if (!game.endShown) {
-        game.endTimer -= dt;
-        if (game.endTimer <= 0) showEnd();
-      }
-      updateFx(dt);
     }
     if (!game.paused) syncHudThrottled(dt);
     draw(dt);
@@ -1751,19 +1843,29 @@
   function snapshot() {
     return {
       mode: game.mode,
+      day: game.day,
       clock: Math.round(game.clock * 10) / 10,
       clockLabel: clockLabel(),
-      sparkles: Math.floor(game.sparkles),
-      deliveries: game.deliveries,
-      goal: GOAL,
+      coins: Math.floor(game.coins),
+      earned: Math.floor(game.earned),
+      rank: game.rank,
+      rankTitle: RANK_TITLES[game.rank - 1],
+      nextRank: RANKS[game.rank] || null,
+      gifts: game.gifts,
       missed: game.missed,
       queue: game.queue.length,
       customers: game.customers.length,
       sack: player.sack.slice(),
       player: { x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100 },
+      lanes: LANES.map(function (l) { return { type: l.type, built: !!game.built[l.type] }; }),
       machines: game.machines.map(function (m) { return { type: m.type, tray: m.tray.length }; }),
       shelves: game.shelves.map(function (s) { return { type: s.type, stock: s.stock, cap: s.cap }; }),
-      helpers: game.helpers.map(function (h) { return h.kind; }),
+      helpers: game.helpers.map(function (h) {
+        return {
+          kind: h.kind, x: Math.round(h.x * 100) / 100, z: Math.round(h.z * 100) / 100,
+          sack: (h.sack || []).length, cool: Math.round((h.cool || 0) * 100) / 100
+        };
+      }),
       upgrades: Object.assign({}, game.upgrades),
       paused: game.paused
     };
@@ -1796,14 +1898,17 @@
       run: function () { manual = false; },
       bot: function (on) { botOn = !!on; manual = !!on; if (!on) manual = false; },
       teleport: function (x, z) { player.x = x; player.z = z; player.target = null; },
-      give: function (n) { game.sparkles += n; syncHud(); renderCards(); },
-      setDeliveries: function (n) { game.deliveries = n; syncHud(); },
-      hire: function (kind) { game.upgrades[kind] = (game.upgrades[kind] || 0) + 1; spawnHelper(kind); syncHud(); },
+      give: function (n) { game.coins += n; syncHud(); renderCards(); },
+      setEarned: function (n) { game.earned = n; checkRank(); syncHud(); renderCards(); return snapshot(); },
+      setGifts: function (n) { game.gifts = n; syncHud(); },
+      build: function (type) { for (var i = 0; i < LANES.length; i++) if (LANES[i].type === type) buildLane(LANES[i]); return snapshot(); },
+      hire: function (kind) { game.upgrades[kind] = (game.upgrades[kind] || 0) + 1; spawnHelper(kind); syncHud(); renderCards(); },
       spawnCustomer: spawnCustomer,
       serve: function () { game.serveT = 99; },
       setClock: function (t) { game.clock = t; syncHud(); },
+      setDay: function (n) { game.day = n; game.clock = 0; syncHud(); },
       setStock: function (type, n) { var sh = shelfFor(type); if (sh) sh.stock = clamp(n, 0, sh.cap); draw(0); },
-      stations: { machines: MACHINES, shelves: SHELVES, counter: COUNTER, door: DOOR, serve: SERVE_ZONE },
+      stations: { lanes: LANES, counter: COUNTER, door: DOOR, serve: SERVE_ZONE },
       screen: function (x, y, z) { return project(x, y === undefined ? 0 : y, z); }
     };
   }
