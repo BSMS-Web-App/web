@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Elf & Co. — a low-poly 3D Christmas event from BSMS Web. Run Santa's workshop shop: make toys, stock the shelves, serve the queue and earn enough sparkle to relight the Wonderworks before midnight.">
+<meta name="theme-color" content="#1b0f0b">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex,nofollow">
+<title>Elf &amp; Co. — A Christmas Tale Event</title>
+<link rel="icon" href="/img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/workshop.css?v=9">
+</head>
+<body class="ec-body">
+<div id="ec-app">
+  <div id="ec-stage" class="ec-stage">
+    <canvas id="ec-canvas" aria-label="Santa's workshop shop floor"></canvas>
+    <canvas id="ec-fx" class="ec-fx" aria-hidden="true"></canvas>
+    <div class="ec-vignette" aria-hidden="true"></div>
+    <div id="ec-banner" class="ec-banner" role="status" aria-live="polite" hidden>
+      <b id="ec-banner-title"></b><span id="ec-banner-sub"></span>
+    </div>
+  </div>
+
+  <header id="ec-hud" class="ec-hud" hidden>
+    <div class="ec-hud-left">
+      <div class="ec-stat sparkle">
+        <span class="ec-coin" aria-hidden="true"></span>
+        <div><small>SPARKLES</small><b id="ec-sparkles">60</b></div>
+      </div>
+      <div class="ec-stat gifts">
+        <div class="ec-gifts-top"><small>GIFTS SOLD</small><b><em id="ec-deliv">0</em><span>/</span><span id="ec-goal">24</span></b></div>
+        <div class="ec-bar"><i id="ec-progress"></i></div>
+      </div>
+    </div>
+    <div class="ec-hud-right">
+      <span class="ec-clock-chip"><small>NORTH POLE</small><b id="ec-clock">8:00 PM</b></span>
+      <button id="ec-pause" class="ec-icon-button" type="button" aria-label="Pause the shift">II</button>
+    </div>
+  </header>
+
+  <div id="ec-hint" class="ec-hint" hidden><span id="ec-hint-text"></span></div>
+
+  <div id="ec-shop" class="ec-shop" hidden>
+    <div class="ec-shop-head"><b>WORKSHOP HELP</b><span>SPEND SPARKLES · WORKERS CLOCK IN INSTANTLY</span></div>
+    <div id="ec-cards" class="ec-cards"></div>
+  </div>
+
+  <div id="ec-title" class="ec-screen ec-title">
+    <div class="ec-title-in">
+      <div class="ec-title-left">
+        <p class="ec-eyebrow">BSMS WEB · LIMITED-TIME 3D EVENT</p>
+        <h1 class="ec-logo" aria-label="Elf and Co."><span>ELF</span><span class="amp">&amp;</span><span class="alt">CO.</span></h1>
+        <p class="ec-logo-sub">SANTA'S WORKSHOP · THE MIDNIGHT SHIFT</p>
+        <ul class="ec-points">
+          <li><b>1</b><span><strong>MAKE</strong> toys at the three machines on the back wall.</span></li>
+          <li><b>2</b><span><strong>STOCK</strong> the matching shelves before the shoppers arrive.</span></li>
+          <li><b>3</b><span><strong>SELL</strong> at the counter, then spend sparkles on elf helpers.</span></li>
+        </ul>
+        <button id="ec-start" class="ec-button gold ec-start" type="button">OPEN THE SHOP</button>
+        <p class="ec-title-keys">WASD / ARROWS / DRAG TO WALK · TOYS PICK UP AND STOCK AUTOMATICALLY · P PAUSES</p>
+      </div>
+      <div class="ec-letter">
+        <p class="ec-letter-head">A NOTE FROM SANTA</p>
+        <p>At seven o'clock tonight the Wonderworks coughed out one last wooden train, sighed, and went cold. There is no sparkle left in the tanks, and the sleigh leaves at midnight whether the sack is full or not.</p>
+        <p>So the elves and I have done the only thing we could think of: we propped open the workshop doors, stacked the shelves and opened the little shop at the front of the factory. Every gift we sell earns a sparkle, and sparkles are what the Wonderworks runs on.</p>
+        <p>Make the toys. Keep the shelves full. Do not leave the counter empty. If we earn enough before the clock strikes twelve, the machine wakes up and Christmas happens after all.</p>
+        <p class="ec-letter-sign">— S. CLAUS</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="ec-pause-screen" class="ec-screen" hidden>
+    <div class="ec-panel">
+      <p class="ec-eyebrow">ELF &amp; CO.</p>
+      <h2 class="ec-panel-title">SHOP CLOSED</h2>
+      <p class="ec-panel-copy">The shoppers are waiting outside in the snow.</p>
+      <div class="ec-panel-actions">
+        <button id="ec-resume" class="ec-button gold" type="button">BACK TO WORK</button>
+        <button id="ec-pause-restart" class="ec-button ghost" type="button">RESTART SHIFT</button>
+        <button id="ec-pause-title" class="ec-button ghost" type="button">QUIT TO TITLE</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ec-end" class="ec-screen" hidden>
+    <div class="ec-panel ec-end-panel">
+      <p class="ec-eyebrow" id="ec-end-eyebrow">MIDNIGHT</p>
+      <h2 class="ec-panel-title" id="ec-end-title">THE MACHINE WAKES</h2>
+      <p class="ec-panel-copy" id="ec-end-copy"></p>
+      <div id="ec-end-stats" class="ec-end-stats"></div>
+      <div class="ec-panel-actions">
+        <button id="ec-again" class="ec-button gold" type="button">WORK ANOTHER SHIFT</button>
+        <a class="ec-button ghost" href="/events">BACK TO EVENTS</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="ec-fallback" class="ec-screen" hidden>
+    <div class="ec-panel">
+      <p class="ec-eyebrow">ELF &amp; CO.</p>
+      <h2 class="ec-panel-title">3D ISN'T AVAILABLE HERE</h2>
+      <p class="ec-panel-copy">This browser could not start WebGL. Try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration enabled.</p>
+      <a class="ec-button ghost" href="/events">BACK TO EVENTS</a>
+    </div>
+  </div>
+</div>
+<script src="/js/workshop-engine.js?v=1"></script>
+<script src="/js/workshop.js?v=9"></script>
+</body>
+</html>

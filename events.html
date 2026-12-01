@@ -58,13 +58,13 @@ SPDX-License-Identifier: AGPL-3.0-only
   .event-play:hover{transform:translateY(-3px);filter:brightness(1.08)}
   .event-play:focus-visible{outline:3px solid #fff;outline-offset:5px}
   .event-play[aria-disabled="true"]{background:#6b7a80;color:#1d2a30;cursor:not-allowed;transform:none;filter:none}
-  .event-card[data-event="frostfall"]{background:#3b2a63;border-color:#241740;box-shadow:inset 0 0 0 4px #cfe9ff,7px 7px 0 #150c28}
-  .event-card[data-event="frostfall"] .event-art{background:radial-gradient(circle at 50% 16%,#5b4a96 0,#2a1d4a 58%,#140c26 100%);border-color:#241740;box-shadow:inset 0 0 0 3px #cfe9ff}
-  .event-card[data-event="frostfall"] .event-logo small{color:#9fe6ff}
-  .event-card[data-event="frostfall"] .event-logo b{color:#fff4d8;text-shadow:4px 4px #b0521f,-2px -2px #241740,2px -2px #241740,-2px 2px #241740,0 -2px #241740}
-  .event-card[data-event="frostfall"] .event-logo:after{background:repeating-linear-gradient(90deg,#7ce7ff 0 10px,transparent 10px 20px)}
-  .event-card[data-event="frostfall"] .event-body h2{color:#eaf7ff}
-  .event-card[data-event="frostfall"] .event-window{color:#9fe6ff}
+  .event-card[data-event="elfco"]{background:#2f1a11;border-color:#0e0704;box-shadow:inset 0 0 0 4px #e8bc62,7px 7px 0 #0b0604}
+  .event-card[data-event="elfco"] .event-art{background:radial-gradient(circle at 50% 16%,#7a2c23 0,#3a1712 58%,#1a0c09 100%);border-color:#0e0704;box-shadow:inset 0 0 0 3px #e8bc62}
+  .event-card[data-event="elfco"] .event-logo small{color:#ffc247}
+  .event-card[data-event="elfco"] .event-logo b{color:#fff4d8;text-shadow:4px 4px #a33427,-2px -2px #0e0704,2px -2px #0e0704,-2px 2px #0e0704,0 -2px #0e0704}
+  .event-card[data-event="elfco"] .event-logo:after{background:repeating-linear-gradient(90deg,#ffc247 0 10px,transparent 10px 20px)}
+  .event-card[data-event="elfco"] .event-body h2{color:#ffe9d2}
+  .event-card[data-event="elfco"] .event-window{color:#ffc247}
   .events-more{margin:0;color:rgba(255,255,255,.5);font-size:1rem}
   .footer{color:rgba(255,255,255,.55);font-size:.95rem}
   .footer a{color:rgba(255,255,255,.7);text-decoration:none;border-bottom:1px dotted rgba(255,255,255,.4)}
@@ -80,17 +80,17 @@ SPDX-License-Identifier: AGPL-3.0-only
     <p>Competitions and limited-time adventures from around the BSMS Web.</p>
   </header>
 
-  <article class="event-card" data-event="frostfall" data-start="2026-11-19T05:00:00.000Z" data-end="2027-01-05T04:59:00.000Z" data-label="PLAY A CHRISTMAS TALE" data-href="/a-christmas-tale" aria-labelledby="ff-event-title">
-    <div class="event-art" role="img" aria-label="A Christmas Tale: The Star That Went Out">
-      <span class="event-logo"><small>A CHRISTMAS</small><b>TALE</b><em>THE STAR THAT WENT OUT</em></span>
+  <article class="event-card" data-event="elfco" data-start="2026-11-19T05:00:00.000Z" data-end="2027-01-05T04:59:00.000Z" data-label="PLAY ELF &amp; CO." data-href="/a-christmas-tale" aria-labelledby="ec-event-title">
+    <div class="event-art" role="img" aria-label="Elf and Co., Santa's Workshop: The Midnight Shift">
+      <span class="event-logo"><small>A CHRISTMAS TALE</small><b>ELF &amp; CO.</b><em>SANTA'S WORKSHOP · MIDNIGHT SHIFT</em></span>
     </div>
     <div class="event-body">
       <p class="event-status" data-role="status" role="status" aria-live="polite">LIVE NOW</p>
-      <h2 id="ff-event-title">A Christmas Tale</h2>
+      <h2 id="ec-event-title">Elf &amp; Co.</h2>
       <p class="event-dates" data-role="dates">November 19, 2026 – January 4, 2027 · Eastern time</p>
       <p class="event-window" data-role="window"></p>
-      <p class="event-copy">A ten-wave 3D winter tower defense. Build lantern towers on the stone pads, chill the Hollow King's horde, and keep the last light burning on a low-poly frozen road.</p>
-      <a class="event-play" data-role="play" href="/a-christmas-tale">PLAY FROSTFALL</a>
+      <p class="event-copy">The Wonderworks has gone cold on Christmas Eve. Run the little shop at the front of Santa's factory: make toys, stock the shelves, serve the shoppers and hire elf helpers to earn enough sparkle to relight the machine before midnight.</p>
+      <a class="event-play" data-role="play" href="/a-christmas-tale">PLAY ELF &amp; CO.</a>
     </div>
   </article>
 
@@ -157,6 +157,6 @@ SPDX-License-Identifier: AGPL-3.0-only
   });
 })();
 </script>
-<script src="/js/frostfall-announcement.js?v=1" defer></script>
+<script src="/js/event-announcement.js?v=1" defer></script>
 </body>
 </html>

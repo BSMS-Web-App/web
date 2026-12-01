@@ -10,6 +10,16 @@
       "source": "/games",
       "destination": "/g",
       "permanent": true
+    },
+    {
+      "source": "/frostfall",
+      "destination": "/workshop",
+      "permanent": true
+    },
+    {
+      "source": "/frostfall.html",
+      "destination": "/workshop",
+      "permanent": true
     }
   ],
   "rewrites": [
@@ -19,11 +29,11 @@
     },
     {
       "source": "/a-christmas-tale",
-      "destination": "/frostfall"
+      "destination": "/workshop"
     },
     {
       "source": "/event/a-christmas-tale",
-      "destination": "/frostfall"
+      "destination": "/workshop"
     }
   ],
   "git": {

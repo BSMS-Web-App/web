@@ -1,10 +1,10 @@
 /*
- * BSMS Web — Frostfall 3D
+ * BSMS Web — Elf & Co. 3D
  * Copyright © 2026 Jellyfish Jelly
  * SPDX-License-Identifier: AGPL-3.0-only
  *
  * A deliberately small flat-shaded WebGL renderer. It draws the boxes, cones,
- * cylinders and discs that make up Frostfall's low-poly world: one directional
+ * cylinders and discs that make up Elf & Co.'s low-poly world: one directional
  * light, distance fog, alpha and no textures — plus a camera-facing textured
  * quad for the 2D sprite characters. No dependencies, no build step.
  */
@@ -381,7 +381,7 @@
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        console.error('[Frostfall] shader:', gl.getShaderInfoLog(shader));
+        console.error('[Workshop] shader:', gl.getShaderInfoLog(shader));
         return null;
       }
       return shader;
@@ -395,7 +395,7 @@
     gl.attachShader(program, fs);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      console.error('[Frostfall] link:', gl.getProgramInfoLog(program));
+      console.error('[Workshop] link:', gl.getProgramInfoLog(program));
       return null;
     }
 
@@ -469,7 +469,7 @@
           uFogFar: gl.getUniformLocation(spriteProgram, 'uFogFar')
         };
       } else {
-        console.error('[Frostfall] sprite link:', gl.getProgramInfoLog(spriteProgram));
+        console.error('[Workshop] sprite link:', gl.getProgramInfoLog(spriteProgram));
         spriteProgram = null;
       }
     }
@@ -502,7 +502,7 @@
           uFogFar: gl.getUniformLocation(meshProgram, 'uFogFar')
         };
       } else {
-        console.error('[Frostfall] mesh link:', gl.getProgramInfoLog(meshProgram));
+        console.error('[Workshop] mesh link:', gl.getProgramInfoLog(meshProgram));
         meshProgram = null;
       }
     }
