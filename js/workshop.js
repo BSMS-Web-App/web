@@ -36,7 +36,7 @@
   var SHELF_Z = -0.6;
 
   /* Coins earned in total to reach each rank. Rank 5 relights the Wonderworks. */
-  var RANKS = [0, 320, 1100, 3000, 7000];
+  var RANKS = [0, 320, 1100, 3000, 10000];
   var RANK_TITLES = ['CORNER STALL', 'LITTLE SHOP', 'FACTORY FLOOR', 'POLE FAVOURITE', 'THE WONDERWORKS'];
 
   var TOY = {
@@ -89,8 +89,8 @@
      The teddy line is open on day one; the other two have to be bought. */
   var LANES = [
     { type: 'teddy', x: -9.2, build: 0, rank: 1 },
-    { type: 'train', x: 0, build: 480, rank: 2 },
-    { type: 'doll', x: 9.2, build: 1800, rank: 3 }
+    { type: 'train', x: 0, build: 380, rank: 2 },
+    { type: 'doll', x: 9.2, build: 1000, rank: 3 }
   ];
   var COUNTER = { x: 0, z: 6.6 };
   var DOOR = { x: -13.4, z: 10.2 };
@@ -103,27 +103,27 @@
 
   var UPGRADES = [
     {
-      id: 'stocker', name: 'HIRE STOCKER', desc: 'An elf stocks the shelves', max: 4, base: 120, growth: 1.85,
+      id: 'stocker', name: 'HIRE STOCKER', desc: 'An elf stocks the shelves', max: 4, base: 100, growth: 1.7,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="2" width="12" height="5" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="8" y="8" width="14" height="7" fill="#f1caa1" stroke="#0e0704" stroke-width="2"/><circle cx="12" cy="11" r="1" fill="#1a1210"/><circle cx="18" cy="11" r="1" fill="#1a1210"/><rect x="6" y="16" width="18" height="11" fill="#2f7a52" stroke="#0e0704" stroke-width="2"/><rect x="12" y="19" width="6" height="8" fill="#f7ead0" stroke="#0e0704" stroke-width="1.5"/><rect x="2" y="22" width="8" height="7" fill="#c98a4b" stroke="#0e0704" stroke-width="2"/></svg>'
     },
     {
-      id: 'cashier', name: 'HIRE CASHIER', desc: 'An elf runs the register', max: 2, base: 320, growth: 2.6,
+      id: 'cashier', name: 'HIRE CASHIER', desc: 'An elf runs the register', max: 2, base: 240, growth: 2.2,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="10" y="2" width="12" height="5" fill="#c33a30" stroke="#0e0704" stroke-width="2"/><rect x="9" y="8" width="13" height="7" fill="#f1caa1" stroke="#0e0704" stroke-width="2"/><circle cx="13" cy="11" r="1" fill="#1a1210"/><circle cx="19" cy="11" r="1" fill="#1a1210"/><rect x="7" y="16" width="17" height="11" fill="#2f7a52" stroke="#0e0704" stroke-width="2"/><circle cx="25" cy="23" r="5" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="24" y="20" width="2" height="6" fill="#8f5f13"/></svg>'
     },
     {
-      id: 'tune', name: 'MACHINE TUNE-UP', desc: 'All machines run faster', max: 6, base: 90, growth: 1.62,
+      id: 'tune', name: 'MACHINE TUNE-UP', desc: 'All machines run faster', max: 6, base: 65, growth: 1.5,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#1a1210"/><rect x="14" y="1" width="4" height="6" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="14" y="25" width="4" height="6" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="1" y="14" width="6" height="4" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="25" y="14" width="6" height="4" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/></svg>'
     },
     {
-      id: 'shelf', name: 'WIDER SHELVES', desc: '+2 slots on every shelf', max: 3, base: 140, growth: 2,
+      id: 'shelf', name: 'WIDER SHELVES', desc: '+2 slots on every shelf', max: 3, base: 100, growth: 1.8,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" fill="#8a5a32" stroke="#0e0704" stroke-width="2"/><rect x="5" y="8" width="22" height="3" fill="#f7ead0"/><rect x="5" y="18" width="22" height="3" fill="#f7ead0"/><rect x="7" y="11" width="5" height="7" fill="#ffc247" stroke="#0e0704" stroke-width="1.5"/><rect x="14" y="11" width="5" height="7" fill="#c33a30" stroke="#0e0704" stroke-width="1.5"/><rect x="21" y="11" width="4" height="7" fill="#2f7a52" stroke="#0e0704" stroke-width="1.5"/><rect x="8" y="21" width="6" height="5" fill="#f2a0b5" stroke="#0e0704" stroke-width="1.5"/><rect x="18" y="21" width="6" height="5" fill="#9fd8f2" stroke="#0e0704" stroke-width="1.5"/></svg>'
     },
     {
-      id: 'price', name: 'PRICE TAGS', desc: '+15% on every sale', max: 5, base: 200, growth: 2.1,
+      id: 'price', name: 'PRICE TAGS', desc: '+15% on every sale', max: 5, base: 150, growth: 1.75,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="18" height="18" fill="#f7ead0" stroke="#0e0704" stroke-width="2" transform="rotate(-8 13 13)"/><rect x="20" y="20" width="9" height="9" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><circle cx="10" cy="10" r="2" fill="#c33a30"/><rect x="8" y="16" width="10" height="2" fill="#8a5a2b"/><rect x="8" y="19" width="7" height="2" fill="#8a5a2b"/></svg>'
     },
     {
-      id: 'ads', name: 'MARKETING', desc: 'More shoppers, more often', max: 4, base: 160, growth: 2.2,
+      id: 'ads', name: 'MARKETING', desc: 'More shoppers, more often', max: 4, base: 120, growth: 1.8,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 12h6l10-6v20l-10-6H4z" fill="#c33a30" stroke="#0e0704" stroke-width="2"/><rect x="20" y="12" width="6" height="8" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="26" y="9" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="26" y="15" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="26" y="21" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="8" y="18" width="4" height="8" fill="#8a5a2b" stroke="#0e0704" stroke-width="2"/></svg>'
     }
   ];
@@ -604,7 +604,7 @@
     setText(ui.rank, view.w < 720 ? 'RANK ' + game.rank : 'RANK ' + game.rank + ' · ' + rankName);
     var goal = RANKS[game.rank] || RANKS[lastRank];
     var base = RANKS[game.rank - 1] || 0;
-    setText(ui.earned, money(game.rank >= RANKS.length ? goal : game.earned));
+    setText(ui.earned, money(game.earned));
     setText(ui.goal, money(goal));
     var pct = clamp((game.earned - base) / Math.max(1, goal - base), 0, 1) * 100;
     ui.progress.style.width = pct + '%';
