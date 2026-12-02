@@ -25,7 +25,7 @@
   var mat = FF ? FF.mat : null;
 
   /* ---------------------------------------------------------------- tuning */
-  var START_COINS = 60;
+  var START_COINS = 200;
   var DAY_SECONDS = 170;      /* one trading day, 8 AM to 8 PM */
   var PLAYER_SPEED = 5.7;
   var CARRY_CAP = 5;
@@ -36,13 +36,14 @@
   var SHELF_Z = -0.6;
 
   /* Coins earned in total to reach each rank. Rank 5 relights the Wonderworks. */
-  var RANKS = [0, 320, 1100, 3000, 10000];
+  var RANKS = [0, 1200, 4000, 11000, 36000];
   var RANK_TITLES = ['CORNER STALL', 'LITTLE SHOP', 'FACTORY FLOOR', 'POLE FAVOURITE', 'THE WONDERWORKS'];
+  var GLOW_RATE = 1.12;       /* the endless light: +12% on every gift, compounding */
 
   var TOY = {
-    teddy: { name: 'TEDDY BEAR', short: 'TEDDY', price: 14, color: rgb(0xc98a4b), trim: rgb(0x8a5a2b) },
-    train: { name: 'TOY TRAIN', short: 'TRAIN', price: 26, color: rgb(0xd4402f), trim: rgb(0x8f2318) },
-    doll: { name: 'DOLL', short: 'DOLL', price: 44, color: rgb(0xf2a0b5), trim: rgb(0x8a3a52) }
+    teddy: { name: 'TEDDY BEAR', short: 'TEDDY', price: 20, color: rgb(0xc98a4b), trim: rgb(0x8a5a2b) },
+    train: { name: 'TOY TRAIN', short: 'TRAIN', price: 37, color: rgb(0xd4402f), trim: rgb(0x8f2318) },
+    doll: { name: 'DOLL', short: 'DOLL', price: 62, color: rgb(0xf2a0b5), trim: rgb(0x8a3a52) }
   };
   var TYPE_ORDER = ['teddy', 'train', 'doll'];
 
@@ -89,8 +90,8 @@
      The teddy line is open on day one; the other two have to be bought. */
   var LANES = [
     { type: 'teddy', x: -9.2, build: 0, rank: 1 },
-    { type: 'train', x: 0, build: 380, rank: 2 },
-    { type: 'doll', x: 9.2, build: 1000, rank: 3 }
+    { type: 'train', x: 0, build: 1350, rank: 2 },
+    { type: 'doll', x: 9.2, build: 3600, rank: 3 }
   ];
   var COUNTER = { x: 0, z: 6.6 };
   var DOOR = { x: -13.4, z: 10.2 };
@@ -103,28 +104,33 @@
 
   var UPGRADES = [
     {
-      id: 'stocker', name: 'HIRE STOCKER', desc: 'An elf stocks the shelves', max: 4, base: 100, growth: 1.7,
+      id: 'stocker', name: 'HIRE STOCKER', desc: 'An elf stocks the shelves', max: 4, base: 360, growth: 1.7,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="2" width="12" height="5" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="8" y="8" width="14" height="7" fill="#f1caa1" stroke="#0e0704" stroke-width="2"/><circle cx="12" cy="11" r="1" fill="#1a1210"/><circle cx="18" cy="11" r="1" fill="#1a1210"/><rect x="6" y="16" width="18" height="11" fill="#2f7a52" stroke="#0e0704" stroke-width="2"/><rect x="12" y="19" width="6" height="8" fill="#f7ead0" stroke="#0e0704" stroke-width="1.5"/><rect x="2" y="22" width="8" height="7" fill="#c98a4b" stroke="#0e0704" stroke-width="2"/></svg>'
     },
     {
-      id: 'cashier', name: 'HIRE CASHIER', desc: 'An elf runs the register', max: 2, base: 240, growth: 2.2,
+      id: 'cashier', name: 'HIRE CASHIER', desc: 'An elf runs the register', max: 2, base: 800, growth: 2.2,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="10" y="2" width="12" height="5" fill="#c33a30" stroke="#0e0704" stroke-width="2"/><rect x="9" y="8" width="13" height="7" fill="#f1caa1" stroke="#0e0704" stroke-width="2"/><circle cx="13" cy="11" r="1" fill="#1a1210"/><circle cx="19" cy="11" r="1" fill="#1a1210"/><rect x="7" y="16" width="17" height="11" fill="#2f7a52" stroke="#0e0704" stroke-width="2"/><circle cx="25" cy="23" r="5" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="24" y="20" width="2" height="6" fill="#8f5f13"/></svg>'
     },
     {
-      id: 'tune', name: 'MACHINE TUNE-UP', desc: 'All machines run faster', max: 6, base: 65, growth: 1.5,
+      id: 'tune', name: 'MACHINE TUNE-UP', desc: 'All machines run faster', max: 6, base: 240, growth: 1.5,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#1a1210"/><rect x="14" y="1" width="4" height="6" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="14" y="25" width="4" height="6" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="1" y="14" width="6" height="4" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="25" y="14" width="6" height="4" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/></svg>'
     },
     {
-      id: 'shelf', name: 'WIDER SHELVES', desc: '+2 slots on every shelf', max: 3, base: 100, growth: 1.8,
+      id: 'shelf', name: 'WIDER SHELVES', desc: '+2 slots on every shelf', max: 3, base: 360, growth: 1.8,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="4" width="26" height="24" fill="#8a5a32" stroke="#0e0704" stroke-width="2"/><rect x="5" y="8" width="22" height="3" fill="#f7ead0"/><rect x="5" y="18" width="22" height="3" fill="#f7ead0"/><rect x="7" y="11" width="5" height="7" fill="#ffc247" stroke="#0e0704" stroke-width="1.5"/><rect x="14" y="11" width="5" height="7" fill="#c33a30" stroke="#0e0704" stroke-width="1.5"/><rect x="21" y="11" width="4" height="7" fill="#2f7a52" stroke="#0e0704" stroke-width="1.5"/><rect x="8" y="21" width="6" height="5" fill="#f2a0b5" stroke="#0e0704" stroke-width="1.5"/><rect x="18" y="21" width="6" height="5" fill="#9fd8f2" stroke="#0e0704" stroke-width="1.5"/></svg>'
     },
     {
-      id: 'price', name: 'PRICE TAGS', desc: '+15% on every sale', max: 5, base: 150, growth: 1.75,
+      id: 'price', name: 'PRICE TAGS', desc: '+15% on every sale', max: 5, base: 560, growth: 1.75,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="4" width="18" height="18" fill="#f7ead0" stroke="#0e0704" stroke-width="2" transform="rotate(-8 13 13)"/><rect x="20" y="20" width="9" height="9" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><circle cx="10" cy="10" r="2" fill="#c33a30"/><rect x="8" y="16" width="10" height="2" fill="#8a5a2b"/><rect x="8" y="19" width="7" height="2" fill="#8a5a2b"/></svg>'
     },
     {
-      id: 'ads', name: 'MARKETING', desc: 'More shoppers, more often', max: 4, base: 120, growth: 1.8,
+      id: 'ads', name: 'MARKETING', desc: 'More shoppers, more often', max: 4, base: 440, growth: 1.8,
       icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 12h6l10-6v20l-10-6H4z" fill="#c33a30" stroke="#0e0704" stroke-width="2"/><rect x="20" y="12" width="6" height="8" fill="#9aa6b0" stroke="#0e0704" stroke-width="2"/><rect x="26" y="9" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="26" y="15" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="26" y="21" width="4" height="3" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="8" y="18" width="4" height="8" fill="#8a5a2b" stroke="#0e0704" stroke-width="2"/></svg>'
+    },
+    {
+      /* No ceiling: once the shop is built out this is what the coins go into. */
+      id: 'glow', name: 'WONDERWORKS GLOW', desc: '+12% on every gift, forever', max: Infinity, base: 14000, growth: 1.22, rank: RANKS.length,
+      icon: '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="26" width="26" height="4" fill="#8a5a32" stroke="#0e0704" stroke-width="2"/><path d="M8 26V16a8 8 0 0 1 16 0v10z" fill="#ffc247" stroke="#0e0704" stroke-width="2"/><rect x="14" y="20" width="4" height="6" fill="#8c2620"/><path d="M16 2v5M3 10l4 2M29 10l-4 2" stroke="#ffe6a8" stroke-width="2"/></svg>'
     }
   ];
 
@@ -450,10 +456,11 @@
     customers: [],
     queue: [],
     helpers: [],
+    jj: null,
     floats: [],
     sparks: [],
     confetti: [],
-    upgrades: { tune: 0, shelf: 0, stocker: 0, cashier: 0, price: 0, ads: 0 },
+    upgrades: { tune: 0, shelf: 0, stocker: 0, cashier: 0, price: 0, ads: 0, glow: 0 },
     spawnT: 2.2,
     serveT: 0,
     pickT: 0,
@@ -522,7 +529,7 @@
     game.floats = [];
     game.sparks = [];
     game.confetti = [];
-    game.upgrades = { tune: 0, shelf: 0, stocker: 0, cashier: 0, price: 0, ads: 0 };
+    game.upgrades = { tune: 0, shelf: 0, stocker: 0, cashier: 0, price: 0, ads: 0, glow: 0 };
     game.built = { teddy: true };
     game.rank = 1;
     game.spawnT = 2.2;
@@ -538,6 +545,7 @@
     player.anim = 0;
     player.target = null;
     player.boost = 1;
+    resetNPC();
     ui.pauseScreen.hidden = true;
     ui.shop.hidden = true;
     ui.banner.hidden = true;
@@ -622,7 +630,7 @@
   }
 
   function priceFor(type) {
-    return Math.round(TOY[type].price * (1 + game.upgrades.price * 0.15));
+    return Math.round(TOY[type].price * (1 + game.upgrades.price * 0.15) * Math.pow(GLOW_RATE, game.upgrades.glow || 0));
   }
 
   function customerCap() {
@@ -658,7 +666,11 @@
         icon: BUILD_ICON
       });
     }
-    for (var u = 0; u < UPGRADES.length; u++) list.push(UPGRADES[u]);
+    for (var u = 0; u < UPGRADES.length; u++) {
+      var up = UPGRADES[u];
+      if (up.rank && game.rank < up.rank) continue;
+      list.push(up);
+    }
     return list;
   }
 
@@ -669,7 +681,7 @@
     for (var i = 0; i < cardDefs.length; i++) {
       var def = cardDefs[i];
       var pips = '';
-      if (def.max > 1) {
+      if (def.max > 1 && isFinite(def.max)) {
         pips = '<span class="ec-card-pips">';
         for (var p = 0; p < def.max; p++) pips += '<i></i>';
         pips += '</span>';
@@ -705,6 +717,11 @@
       card.disabled = maxed || locked || game.mode !== 'playing' || game.paused || game.coins < cost;
       var pips = card.querySelectorAll('.ec-card-pips i');
       for (var p = 0; p < pips.length; p++) pips[p].classList.toggle('on', p < level);
+      if (def.id === 'glow') {
+        var sub = card.querySelector('.ec-card-info small');
+        var bonus = Math.round((Math.pow(GLOW_RATE, level) - 1) * 100);
+        if (sub) sub.textContent = level ? 'GLOW ' + level + ' · +' + bonus + '% on every gift' : def.desc;
+      }
     }
   }
 
@@ -738,6 +755,9 @@
       banner('PRICE TAGS RAISED', '+' + (game.upgrades.price * 15) + '% ON EVERY GIFT');
     } else if (def.id === 'ads') {
       banner('MARKETING PUSH', 'MORE SHOPPERS ARE FINDING THE DOOR');
+    } else if (def.id === 'glow') {
+      seedConfetti();
+      banner('THE WONDERWORKS GLOWS', 'GLOW ' + game.upgrades.glow + ' · +' + Math.round((Math.pow(GLOW_RATE, game.upgrades.glow) - 1) * 100) + '% ON EVERY GIFT');
     }
     addFloat(player.x, 2.9, player.z, '-' + money(cost), '#ffc247');
     syncHud();
@@ -773,7 +793,7 @@
       renderCards();
       if (game.rank >= RANKS.length) {
         seedConfetti();
-        banner('THE WONDERWORKS WAKES', 'RANK 5 · CHRISTMAS IS BACK ON — KEEP TRADING');
+        banner('THE WONDERWORKS WAKES', 'RANK 5 · CHRISTMAS IS BACK ON — KEEP IT GLOWING');
       } else {
         banner('RANK ' + game.rank + ' · ' + RANK_TITLES[game.rank - 1], 'NEW LINES AND UPGRADES HAVE OPENED');
       }
@@ -803,6 +823,51 @@
       anim: 0, moving: false, sack: [], role: 'helper', seed: Math.random() * TAU,
       cool: 0
     });
+  }
+
+  /* ---------------------------------------------------------------- JJ */
+  /* JJ is the shop's floor mascot: paces the front of the store, waves at the
+     boss and chats between laps. Adds company, never takes a sale. */
+  var JJ_KIND = {
+    id: 'jj', coat: rgb(0x2f6f8c), coatDark: rgb(0x1d4a60), skin: C.skin,
+    hat: rgb(0x8a5aa8), hatTrim: C.gold, scale: 1.02, ears: true
+  };
+  var JJ_WAYPOINTS = [
+    { x: -7.0, z: 8.8 }, { x: 7.0, z: 8.8 }, { x: 9.6, z: 4.6 }, { x: -9.6, z: 4.6 }
+  ];
+  var JJ_LINES = ['BUSY DAY, EH?', 'KEEP HER LIT!', 'NICE SHELVES.', 'TAKE FIVE, BOSS.'];
+
+  function resetNPC() {
+    game.jj = {
+      kind: JJ_KIND, x: JJ_WAYPOINTS[0].x, z: JJ_WAYPOINTS[0].z, yaw: 0,
+      anim: 0, moving: false, sack: [], role: 'npc',
+      point: 1, wait: 1.6, say: '', sayT: 0, wave: 0
+    };
+  }
+
+  function updateNPC(dt) {
+    var jj = game.jj;
+    if (!jj) return;
+    jj.sayT = Math.max(0, jj.sayT - dt);
+    jj.wave = Math.max(0, jj.wave - dt);
+    if (jj.wait > 0) {
+      jj.wait -= dt;
+      jj.moving = false;
+      jj.anim += dt * 1.2;
+      var dx = player.x - jj.x, dz = player.z - jj.z;
+      if (Math.hypot(dx, dz) > 0.5) jj.yaw = Math.atan2(dx, dz);
+      return;
+    }
+    var goal = JJ_WAYPOINTS[jj.point];
+    if (moveToward(jj, goal.x, goal.z, 2.1, dt)) {
+      jj.point = (jj.point + 1) % JJ_WAYPOINTS.length;
+      jj.wait = 2.2 + Math.random() * 3.6;
+      if (Math.random() < 0.5) {
+        jj.wave = 1.2;
+        jj.say = JJ_LINES[Math.floor(Math.random() * JJ_LINES.length)];
+        jj.sayT = 3;
+      }
+    }
   }
 
   function spawnCustomer() {
@@ -1398,6 +1463,7 @@
     if (isHelper) s = 1.14;
     var yaw = ent.yaw || 0;
     var bob = ent.moving ? Math.abs(Math.sin(ent.anim)) * 0.06 * s : 0;
+    if (ent.wave > 0) bob += Math.abs(Math.sin(worldTime * 9)) * 0.07 * s;
     var swing = ent.moving ? Math.sin(ent.anim) * 0.16 * s : 0;
     var x = ent.x, z = ent.z;
 
@@ -1499,6 +1565,7 @@
     for (var s = 0; s < game.shelves.length; s++) drawShelf(game.shelves[s], list);
     for (var c = 0; c < game.customers.length; c++) drawPerson(game.customers[c], list, 'customer');
     for (var h = 0; h < game.helpers.length; h++) drawPerson(game.helpers[h], list, 'helper');
+    if (game.jj) drawPerson(game.jj, list, 'npc');
     drawPerson(player, list, 'player');
     drawSparkles(list);
 
@@ -1558,6 +1625,15 @@
         var sh = game.shelves[s];
         var sp = project(sh.x, 3.35, sh.z + 0.1);
         if (sp) chip(ctx, sp.x, sp.y, TOY[sh.type].short + ' ' + sh.stock + '/' + sh.cap, sh.stock ? '#8ff0b0' : '#ff8a7a');
+      }
+
+      /* JJ's name tag, and whatever the floor mascot is saying. */
+      if (game.jj) {
+        var jp = project(game.jj.x, 2.55, game.jj.z);
+        if (jp) {
+          chip(ctx, jp.x, jp.y, 'JJ', '#9fe8ff');
+          if (game.jj.sayT > 0) chip(ctx, jp.x, jp.y - 21, game.jj.say, '#ffe6a8');
+        }
       }
 
       /* Empty lanes advertise what the next purchase builds. */
@@ -1709,6 +1785,7 @@
     updateMachines(dt);
     updatePlayerSack(dt);
     updateHelpers(dt);
+    updateNPC(dt);
     updateShoppers(dt);
     serveQueue(dt);
     updateFx(dt);
@@ -1867,6 +1944,10 @@
         };
       }),
       upgrades: Object.assign({}, game.upgrades),
+      jj: game.jj ? {
+        x: Math.round(game.jj.x * 100) / 100, z: Math.round(game.jj.z * 100) / 100,
+        moving: !!game.jj.moving, say: game.jj.sayT > 0 ? game.jj.say : ''
+      } : null,
       paused: game.paused
     };
   }
