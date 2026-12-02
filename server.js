@@ -7,11 +7,17 @@
 import express from 'express';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import { createReadStream, existsSync } from 'node:fs';
 import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
+import { db } from './api/db.js';
+import { legalAcceptanceRequired } from './api/legal-policy.js';
+import { hasRemoteMediaConfig, getMediaSigningKey, safeMediaFilename, signedPublicMediaUrl } from './lib/media-url.js';
+import accountHandler from './api/account.js';
 import authHandler from './api/auth.js';
 import adminHandler from './api/admin.js';
 import chatHandler from './api/chat.js';
@@ -28,7 +34,7 @@ import supportConversationsHandler from './api/support-conversations.js';
 import legalHandler from './api/legal.js';
 import mediaHandler from './api/media.js';
 import voiceHandler from './api/voice.js';
-import chessHandler, { chessOnlineState, cleanRoomCode, drainClientEvents, markRoomEnded, pruneStaleOnlineState, pushClientEvent, registerPresenceBroadcaster, registerWsSender, resolveMatchColors } from './api/chess.js';
+import chessHandler, { chessOnlineState, cleanRoomCode, drainClientEvents, markRoomEnded, pruneStaleOnlineState, pushClientEvent, registerPresenceBroadcaster, registerWsSender, resolveMatchColors, sanitizeChessAvatar } from './api/chess.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -66,6 +72,8 @@ function isAllowedBrowserOrigin(origin, req) {
     if (allowedOrigins.has(origin)) return true;
     const host = req.get('Host');
     if (host && (origin === `https://${host}` || origin === `http://${host}`)) return true;
+    const forwardedHost = String(req.get('X-Forwarded-Host') || '').split(',')[0].trim();
+    if (forwardedHost && (origin === `https://${forwardedHost}` || origin === `http://${forwardedHost}`)) return true;
     try {
         const parsed = new URL(origin);
         if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
@@ -146,7 +154,7 @@ app.use('/api', apiCors);
 app.use('/games/saves', apiCors);
 app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.status(200).json({ ok: true, status: 'ok', service: 'bsms-web-api' });
+    res.status(200).json({ ok: true, status: 'ok', service: 'bsms-web-api', serverTime: Date.now() });
 });
 app.use('/raw', apiCors);
 
@@ -168,6 +176,7 @@ app.use('/api/auth', authLimiter);
 app.use('/games/saves', apiLimiter);
 app.use('/raw', rawFileLimiter);
 
+app.use('/api/account', (req, res) => accountHandler(req, res));
 app.use('/api/auth', (req, res) => authHandler(req, res));
 app.use('/api/admin', (req, res) => adminHandler(req, res));
 app.use('/api/chat', (req, res) => chatHandler(req, res));
@@ -186,6 +195,214 @@ app.use('/api/support-conversations', (req, res) => supportConversationsHandler(
 app.use('/api/legal', (req, res) => legalHandler(req, res));
 app.use('/api/media', (req, res) => mediaHandler(req, res));
 app.use('/api/voice', (req, res) => voiceHandler(req, res));
+
+// Local preview media routes when Mac media API is not configured
+if (!hasRemoteMediaConfig()) {
+    const LOCAL_MEDIA_DIR = '/tmp/bsms-web-local-media';
+    const MAX_LOCAL_MEDIA_BYTES = 25 * 1024 * 1024;
+    const LOCAL_MEDIA_TYPES = {
+        'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif',
+        'image/webp': '.webp', 'image/avif': '.avif', 'image/heic': '.heic',
+        'audio/webm': '.webm', 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a',
+        'audio/ogg': '.ogg', 'audio/wav': '.wav', 'audio/aac': '.aac', 'audio/flac': '.flac',
+        'video/mp4': '.mp4', 'video/quicktime': '.mov', 'video/webm': '.vwebm', 'video/x-matroska': '.mkv',
+        'application/pdf': '.pdf', 'text/plain': '.txt', 'text/csv': '.csv',
+        'application/rtf': '.rtf', 'application/json': '.json',
+        'application/msword': '.doc',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+        'application/vnd.ms-excel': '.xls',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+        'application/vnd.ms-powerpoint': '.ppt',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+        'application/zip': '.zip', 'application/x-7z-compressed': '.7z',
+        'application/x-rar-compressed': '.rar', 'application/gzip': '.gz',
+        'application/x-tar': '.tar', 'application/octet-stream': '.bin'
+    };
+
+    const resolveSessionForMedia = async (sessionId) => {
+        if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]{8,128}$/.test(sessionId)) return null;
+        const indexSnap = await db.ref('/session_index/' + sessionId).once('value');
+        const indexed = indexSnap.val();
+        const indexedUid = typeof indexed === 'string' ? indexed : indexed?.uid;
+        if (indexedUid && /^[a-zA-Z0-9_-]{1,128}$/.test(indexedUid)) {
+            const acc = (await db.ref('/accounts/' + indexedUid).once('value')).val();
+            if (acc && acc.account_status !== 'deleted' && acc.account_status !== 'banned' && acc.sessions?.[sessionId]) {
+                return { uid: indexedUid, account: acc };
+            }
+        }
+        const accountsSnap = await db.ref('/accounts').once('value');
+        for (const [uid, acc] of Object.entries(accountsSnap.val() || {})) {
+            if (acc && acc.account_status !== 'deleted' && acc.account_status !== 'banned' && acc.sessions?.[sessionId]) {
+                return { uid, account: acc };
+            }
+        }
+        return null;
+    };
+
+    app.use('/v1/media-upload-ticket', apiCors);
+    app.use('/v1/media-upload', apiCors);
+    app.use('/v1/media-public', apiCors);
+
+    app.post('/v1/media-upload-ticket', apiLimiter, async (req, res) => {
+        try {
+            const sessionId = String(req.get('X-Session-ID') || '').trim();
+            const user = await resolveSessionForMedia(sessionId);
+            if (!user) return res.status(401).json({ error: 'Your session is invalid. Please sign in again.' });
+            if (legalAcceptanceRequired(user.account)) {
+                return res.status(428).json({
+                    error: 'Please review and accept the current Terms of Service and Privacy Policy before uploading media.',
+                    code: 'LEGAL_ACCEPTANCE_REQUIRED'
+                });
+            }
+
+            const body = req.body || {};
+            const channelType = String(body.type || '');
+            const cid = String(body.cid || '');
+            const mimeType = String(body.mimeType || '').toLowerCase();
+            const size = Number(body.size);
+            const isProfile = channelType === 'profile';
+
+            if (isProfile) {
+                const avatarTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
+                if (cid !== 'profile' || !avatarTypes.has(mimeType) || !Number.isSafeInteger(size) || size < 1 || size > 5 * 1024 * 1024) {
+                    return res.status(400).json({ error: 'Choose a supported profile image no larger than 5 MB.' });
+                }
+            } else {
+                if (!cid || cid.length > 256 || !['dms', 'gcs'].includes(channelType) || !/^[a-zA-Z0-9_-]{1,256}$/.test(cid)) {
+                    return res.status(400).json({ error: 'Missing or invalid channel data.' });
+                }
+                if (!Object.prototype.hasOwnProperty.call(LOCAL_MEDIA_TYPES, mimeType) || !Number.isSafeInteger(size) || size < 1 || size > MAX_LOCAL_MEDIA_BYTES) {
+                    return res.status(400).json({ error: 'This file type or size is not supported.' });
+                }
+                const memberSnap = await db.ref(`/chat/conversations/${channelType}/${cid}/members/${user.uid}`).once('value');
+                if (!memberSnap.val()) return res.status(403).json({ error: 'Not a member of this conversation.' });
+            }
+
+            const mediaId = crypto.randomBytes(32).toString('hex');
+            const expires = String(Math.floor(Date.now() / 1000) + 600);
+            const signedPayload = [mediaId, expires, user.uid, channelType, cid, mimeType, String(size)].join('.');
+            const signature = crypto.createHmac('sha256', getMediaSigningKey()).update(signedPayload).digest('hex');
+            const query = new URLSearchParams({
+                expires, uid: user.uid, cid, channelType, mime: mimeType, size: String(size), signature
+            });
+
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json({
+                mediaId,
+                mimeType,
+                uploadUrl: '/v1/media-upload/' + mediaId + '?' + query.toString()
+            });
+        } catch (error) {
+            console.error('[BSMS Web :: Local Media Ticket]', error);
+            return res.status(500).json({ error: 'Could not authorize upload.' });
+        }
+    });
+
+    app.put('/v1/media-upload/:mediaId', express.raw({ type: () => true, limit: '25mb' }), async (req, res) => {
+        const mediaId = String(req.params.mediaId || '');
+        const expires = String(req.query.expires || '');
+        const uid = String(req.query.uid || '');
+        const cid = String(req.query.cid || '');
+        const channelType = String(req.query.channelType || '');
+        const mimeType = String(req.query.mime || '').toLowerCase();
+        const size = Number(req.query.size);
+        const signature = String(req.query.signature || '');
+
+        if (!/^[a-f0-9]{64}$/.test(mediaId) || !/^\d{10}$/.test(expires) ||
+            !uid || uid.length > 256 || !cid || cid.length > 256 ||
+            !['dms', 'gcs', 'profile'].includes(channelType) ||
+            (channelType === 'profile' && cid !== 'profile') ||
+            (channelType !== 'profile' && cid === 'profile') ||
+            !Object.prototype.hasOwnProperty.call(LOCAL_MEDIA_TYPES, mimeType) ||
+            !Number.isSafeInteger(size) || size < 1 || size > MAX_LOCAL_MEDIA_BYTES ||
+            !/^[a-f0-9]{64}$/.test(signature)) {
+            return res.status(400).json({ error: 'Invalid upload authorization.' });
+        }
+
+        const now = Math.floor(Date.now() / 1000);
+        const expiry = Number(expires);
+        if (!Number.isSafeInteger(expiry) || expiry <= now || expiry > now + 660) {
+            return res.status(403).json({ error: 'Upload authorization expired.' });
+        }
+
+        const signedPayload = [mediaId, expires, uid, channelType, cid, mimeType, String(size)].join('.');
+        const expected = Buffer.from(crypto.createHmac('sha256', getMediaSigningKey()).update(signedPayload).digest('hex'), 'hex');
+        const supplied = Buffer.from(signature, 'hex');
+        if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) {
+            return res.status(403).json({ error: 'Invalid upload signature.' });
+        }
+
+        const requestMime = String(req.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+        if (requestMime !== mimeType || !Buffer.isBuffer(req.body) || req.body.length !== size) {
+            return res.status(400).json({ error: 'Upload content does not match its authorization.' });
+        }
+
+        const filePath = path.join(LOCAL_MEDIA_DIR, mediaId + LOCAL_MEDIA_TYPES[mimeType]);
+        try {
+            await fs.mkdir(LOCAL_MEDIA_DIR, { recursive: true });
+            await fs.writeFile(filePath, req.body, { flag: 'wx', mode: 0o600 });
+            const url = signedPublicMediaUrl(mediaId);
+            return res.status(201).json({ success: true, mediaId, url });
+        } catch (error) {
+            if (error.code === 'EEXIST') return res.status(409).json({ error: 'This upload has already been used.' });
+            console.error('[BSMS Web :: Local Media Upload]', error.message);
+            return res.status(500).json({ error: 'Media upload failed.' });
+        }
+    });
+
+    const handleLocalMediaPublic = async (req, res) => {
+        const mediaId = String(req.params.mediaId || '');
+        const expires = String(req.query.expires || '');
+        const signature = String(req.query.signature || '');
+        const requestedName = String(req.query.name || '');
+        const safeName = safeMediaFilename(requestedName);
+        if (!/^[a-f0-9]{64}$/.test(mediaId) || !/^\d{10}$/.test(expires) ||
+            !/^[a-f0-9]{64}$/.test(signature) || requestedName.length > 180 || safeName !== requestedName) {
+            return res.status(400).json({ error: 'Invalid signed media URL.' });
+        }
+
+        const now = Math.floor(Date.now() / 1000);
+        const expiry = Number(expires);
+        if (!Number.isSafeInteger(expiry) || expiry <= now || expiry > now + 21660) {
+            return res.status(403).json({ error: 'Media URL expired or has an invalid expiration.' });
+        }
+
+        const signedPayload = safeName ? mediaId + '.' + expires + '.' + safeName : mediaId + '.' + expires;
+        const expected = Buffer.from(crypto.createHmac('sha256', getMediaSigningKey()).update(signedPayload).digest('hex'), 'hex');
+        const supplied = Buffer.from(signature, 'hex');
+        if (expected.length !== supplied.length || !crypto.timingSafeEqual(expected, supplied)) {
+            return res.status(403).json({ error: 'Invalid media signature.' });
+        }
+
+        for (const [mimeType, extension] of Object.entries(LOCAL_MEDIA_TYPES)) {
+            const candidatePath = path.join(LOCAL_MEDIA_DIR, mediaId + extension);
+            if (!existsSync(candidatePath)) continue;
+            const stats = await fs.stat(candidatePath);
+            const inlineMedia = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'].includes(mimeType) ||
+                ['audio/webm', 'audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/wav', 'audio/aac', 'audio/flac',
+                    'video/mp4', 'video/quicktime', 'video/webm'].includes(mimeType);
+            res.setHeader('Content-Type', mimeType);
+            res.setHeader('Content-Length', String(stats.size));
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Cache-Control', 'private, max-age=' + Math.max(0, expiry - now - 60) + ', immutable');
+            if (!inlineMedia) {
+                const fname = safeName || ('attachment' + extension);
+                const asciiName = Array.from(fname).map(c => c.charCodeAt(0) >= 32 && c.charCodeAt(0) <= 126 ? c : '_').join('');
+                res.setHeader('Content-Disposition', `attachment; filename="${asciiName}"`);
+            } else {
+                res.setHeader('Content-Disposition', 'inline');
+            }
+            if (req.method === 'HEAD' || stats.size === 0) return res.status(200).end();
+            const stream = createReadStream(candidatePath);
+            stream.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.destroy(); });
+            return stream.pipe(res);
+        }
+        return res.status(404).json({ error: 'Media file not found.' });
+    };
+
+    app.get('/v1/media-public/:mediaId', handleLocalMediaPublic);
+    app.head('/v1/media-public/:mediaId', handleLocalMediaPublic);
+}
 app.post('/api/chess/beacon', express.text({ type: '*/*', limit: '1mb' }), (req, res) => {
     try {
         let body = req.body;
@@ -417,7 +634,7 @@ app.post('/api/members/sync', express.text({ type: 'text/plain', limit: '1mb' })
     const record = {
         memberId: id,
         username: username.trim(),
-        avatar: avatar || pfp || existing?.avatar || '/img/pfp.png',
+        avatar: sanitizeChessAvatar(avatar || pfp || existing?.avatar || '/img/pfp.png'),
         elo: typeof elo === 'number' ? Math.max(0, elo) : (existing?.elo ?? 0),
         wins: typeof wins === 'number' ? wins : (existing?.wins ?? 0),
         draws: typeof draws === 'number' ? draws : (existing?.draws ?? 0),
@@ -495,7 +712,7 @@ wss.on('connection', (ws) => {
                     memberId,
                     username: msg.username || 'BSMS_Member',
                     elo: typeof msg.elo === 'number' ? Math.max(0, msg.elo) : 0,
-                    avatar: msg.avatar || '/img/pfp.png',
+                    avatar: sanitizeChessAvatar(msg.avatar || '/img/pfp.png'),
                     badges: (msg.badges && typeof msg.badges === 'object') ? msg.badges : {},
                     status: activeRoomId ? 'in_game' : 'online',
                     roomId: activeRoomId
@@ -538,7 +755,7 @@ wss.on('connection', (ws) => {
                 if (entry) {
                     if (msg.username) entry.user.username = msg.username;
                     if (typeof msg.elo === 'number') entry.user.elo = Math.max(0, msg.elo);
-                    if (msg.avatar) entry.user.avatar = msg.avatar;
+                    if (msg.avatar) entry.user.avatar = sanitizeChessAvatar(msg.avatar);
                     if (msg.memberId) entry.user.memberId = msg.memberId;
                     if (msg.badges && typeof msg.badges === 'object') entry.user.badges = { ...(entry.user.badges || {}), ...msg.badges };
 
@@ -861,6 +1078,10 @@ wss.on('connection', (ws) => {
                 const roomId = cleanRoomCode(msg.roomId);
                 const room = rooms.get(roomId);
                 if (!room) return;
+                const isParticipant = room.whitePlayer?.clientId === currentClientId ||
+                    room.blackPlayer?.clientId === currentClientId ||
+                    (room.isBotMatch && (room.humanClientId || room.whitePlayer?.clientId) === currentClientId);
+                if (!isParticipant) return;
                 room.status = 'finished';
                 room.reason = msg.reason;
                 room.winner = msg.winner;
@@ -988,7 +1209,7 @@ wss.on('connection', (ws) => {
                     }
                 }
                 const roomId = cleanRoomCode(msg.roomId || `BOT${Math.random().toString(36).substring(2, 6)}`);
-                const botInfo = msg.bot || {};
+                const botInfo = msg.bot && typeof msg.bot === 'object' ? { ...msg.bot, avatar: sanitizeChessAvatar(msg.bot.avatar || '/img/pfp.png') } : {};
                 const humanColor = msg.playerColor === 'b' ? 'b' : 'w';
                 const botSeat = {
                     clientId: `bot_${botInfo.id || 'ai'}`,
@@ -1031,7 +1252,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (!room || !room.isBotMatch || room.status !== 'playing' || !msg.move) return;
+                if (!room || !room.isBotMatch || room.status !== 'playing' || !msg.move || (room.humanClientId || room.whitePlayer?.clientId) !== currentClientId) return;
                 if (!Array.isArray(room.moves)) room.moves = [];
                 const moveIndex = typeof msg.move.moveIndex === 'number' ? msg.move.moveIndex : room.moves.length;
                 if (moveIndex >= room.moves.length) {
@@ -1058,7 +1279,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (!room || !room.isBotMatch || room.status !== 'playing') return;
+                if (!room || !room.isBotMatch || room.status !== 'playing' || (room.humanClientId || room.whitePlayer?.clientId) !== currentClientId) return;
                 room.lastMissile = msg.missileStrike || null;
                 if (msg.board) room.lastBoard = msg.board;
                 room.updatedAt = Date.now();
@@ -1075,7 +1296,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (!room || !room.isBotMatch || room.status !== 'playing') return;
+                if (!room || !room.isBotMatch || room.status !== 'playing' || (room.humanClientId || room.whitePlayer?.clientId) !== currentClientId) return;
                 room.lastSandevistan = msg.sandevistanState || null;
                 if (msg.turn) room.turn = msg.turn;
                 room.updatedAt = Date.now();
@@ -1092,7 +1313,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (!room || !room.isBotMatch || room.status !== 'playing') return;
+                if (!room || !room.isBotMatch || room.status !== 'playing' || (room.humanClientId || room.whitePlayer?.clientId) !== currentClientId) return;
                 room.lastGolden = msg.goldenState || null;
                 if (msg.board) room.lastBoard = msg.board;
                 room.updatedAt = Date.now();
@@ -1108,7 +1329,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (!room || !room.isBotMatch || room.status !== 'playing') return;
+                if (!room || !room.isBotMatch || room.status !== 'playing' || (room.humanClientId || room.whitePlayer?.clientId) !== currentClientId) return;
                 room.lastPirate = msg.pirateState || null;
                 if (msg.board) room.lastBoard = msg.board;
                 if (msg.turn) room.turn = msg.turn;
@@ -1126,7 +1347,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (!room || !room.isBotMatch || room.status !== 'playing') return;
+                if (!room || !room.isBotMatch || room.status !== 'playing' || (room.humanClientId || room.whitePlayer?.clientId) !== currentClientId) return;
                 room.lastNutella = msg.nutellaState || null;
                 if (msg.board) room.lastBoard = msg.board;
                 if (msg.turn) room.turn = msg.turn;
@@ -1144,7 +1365,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (!room || !room.isBotMatch || room.status !== 'playing') return;
+                if (!room || !room.isBotMatch || room.status !== 'playing' || (room.humanClientId || room.whitePlayer?.clientId) !== currentClientId) return;
                 room.lastTimeSkip = msg.timeSkipState || null;
                 if (msg.board) room.lastBoard = msg.board;
                 if (msg.turn) room.turn = msg.turn;
@@ -1168,7 +1389,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 const roomId = cleanRoomCode(msg.roomId || entry?.user?.roomId);
                 const room = rooms.get(roomId);
-                if (room && room.isBotMatch) {
+                if (room && room.isBotMatch && (room.humanClientId || room.whitePlayer?.clientId) === currentClientId) {
                     room.status = 'finished';
                     room.reason = msg.reason || 'ended';
                     room.winner = msg.winner || 'draw';
