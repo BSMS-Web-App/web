@@ -17,6 +17,7 @@ import { fileURLToPath } from 'url';
 import { db } from './api/db.js';
 import { legalAcceptanceRequired } from './api/legal-policy.js';
 import { hasRemoteMediaConfig, getMediaSigningKey, safeMediaFilename, signedPublicMediaUrl } from './lib/media-url.js';
+import { isAllowedOrigin } from './lib/api-cors.js';
 import accountHandler from './api/account.js';
 import authHandler from './api/auth.js';
 import adminHandler from './api/admin.js';
@@ -35,6 +36,7 @@ import legalHandler from './api/legal.js';
 import mediaHandler from './api/media.js';
 import voiceHandler from './api/voice.js';
 import chessHandler, { chessOnlineState, cleanRoomCode, drainClientEvents, markRoomEnded, pruneStaleOnlineState, pushClientEvent, registerPresenceBroadcaster, registerWsSender, resolveMatchColors, sanitizeChessAvatar } from './api/chess.js';
+import workshopHandler from './api/workshop.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,41 +54,9 @@ app.get('/health', (_req, res) => {
     res.status(200).json({ ok: true, service: 'bsms-web-api' });
 });
 
-const allowedOrigins = new Set([
-    'https://bsms-web.com',
-    'https://www.bsms-web.com',
-    'https://dev1.bsms-web.com',
-    'https://bsms-web.vercel.app',
-    'https://bsms-web-dev2.vercel.app',
-    'https://dev2.bsms-web.com',
-    'https://bsms-web-beta.vercel.app',
-    'https://bsms-web-development.vercel.app',
-    'https://bsms-web-dev3.vercel.app',
-    'https://dev7.bsms-web.com',
-    'https://bsms-web-dev7.vercel.app',
-    'http://localhost:3000',
-    ...String(process.env.APP_ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean)
-]);
-
-function isAllowedBrowserOrigin(origin, req) {
-    if (allowedOrigins.has(origin)) return true;
-    const host = req.get('Host');
-    if (host && (origin === `https://${host}` || origin === `http://${host}`)) return true;
-    const forwardedHost = String(req.get('X-Forwarded-Host') || '').split(',')[0].trim();
-    if (forwardedHost && (origin === `https://${forwardedHost}` || origin === `http://${forwardedHost}`)) return true;
-    try {
-        const parsed = new URL(origin);
-        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true;
-        if (parsed.protocol === 'https:' && (parsed.hostname.endsWith('.run.app') || parsed.hostname.endsWith('.aistudio.google.com'))) {
-            return true;
-        }
-    } catch {}
-    return false;
-}
-
 function apiCors(req, res, next) {
     const origin = req.get('Origin');
-    if (origin && !isAllowedBrowserOrigin(origin, req)) {
+    if (origin && !isAllowedOrigin(origin, req)) {
         return res.status(403).json({ error: 'Origin is not allowed.' });
     }
     if (origin) {
@@ -135,11 +105,20 @@ const rawFileLimiter = rateLimit({
 
 const pageFileLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 300,
+    limit: 1200,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many page requests. Please try again shortly.' },
-    skip: (req) => req.path.startsWith('/game-assets/')
+    skip: (req) => req.path.startsWith('/game-assets/') ||
+                   req.path.startsWith('/js/') ||
+                   req.path.startsWith('/css/') ||
+                   req.path.startsWith('/img/') ||
+                   req.path.startsWith('/audio/') ||
+                   req.path.startsWith('/data/') ||
+                   req.path.startsWith('/assets/') ||
+                   req.path.startsWith('/raw/') ||
+                   req.path === '/chess' ||
+                   req.path === '/chess.html'
 });
 
 const gameAssetLimiter = rateLimit({
@@ -416,6 +395,7 @@ app.post('/api/chess/beacon', express.text({ type: '*/*', limit: '1mb' }), (req,
         return res.status(200).json({ ok: true });
     }
 });
+app.use('/api/chess/workshop', (req, res) => workshopHandler(req, res));
 app.use('/api/chess', (req, res, next) => (req.path === '/stream' && req.method === 'GET') ? next() : chessHandler(req, res));
 
 // BSMS Chess Arena Member Directory & Account Sync REST Endpoints
