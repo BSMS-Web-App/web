@@ -409,31 +409,28 @@ function updateTestDateBadge(active, str) {
 }
 async function fetchSyncedTime() {
   if (testStartFake || GRADE === null) return false;
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone||"America/New_York";
-  const ctrl = new AbortController(), tid = setTimeout(()=>ctrl.abort(), SYNC_TIMEOUT_MS);
+  const ctrl = new AbortController(), tid = setTimeout(() => ctrl.abort(), SYNC_TIMEOUT_MS);
   try {
-    const t0=Date.now(), res=await fetch(`${SYNC_API_URL}${encodeURIComponent(tz)}`,{cache:"no-store",signal:ctrl.signal}), t1=Date.now();
+    const t0 = Date.now();
+    const res = await fetch('/api/health', { cache: "no-store", signal: ctrl.signal });
+    const t1 = Date.now();
     clearTimeout(tid);
-    if(!res.ok) throw new Error("http "+res.status);
-    const data=await res.json();
-    let st=null;
-    if(data.unixtime) st=new Date(data.unixtime*1000);
-    else if(data.utc_datetime) st=new Date(data.utc_datetime);
-    else if(data.datetime) st=new Date(data.datetime);
-    if(!st||isNaN(st)) throw new Error("bad time");
-    syncedOffsetMs=(st.getTime()+(t1-t0)/2)-Date.now(); return true;
-  } catch(e) {
+    if (!res.ok) throw new Error("http " + res.status);
+    let st = null;
+    const data = await res.json().catch(() => null);
+    if (data && data.serverTime) {
+      st = new Date(Number(data.serverTime));
+    } else {
+      const dateHeader = res.headers.get('date');
+      if (dateHeader) st = new Date(dateHeader);
+    }
+    if (!st || isNaN(st.getTime())) throw new Error("bad time");
+    syncedOffsetMs = (st.getTime() + (t1 - t0) / 2) - Date.now();
+    return true;
+  } catch (e) {
     clearTimeout(tid);
-    try {
-      const tz2=Intl.DateTimeFormat().resolvedOptions().timeZone||"America/New_York";
-      const t0=Date.now(),res2=await fetch("https://timeapi.io/api/time/current/zone?timeZone="+encodeURIComponent(tz2),{cache:"no-store"}),t1=Date.now();
-      if(!res2.ok) throw new Error();
-      const d2=await res2.json(), dt=d2.dateTime||d2.currentLocalTime;
-      if(!dt) throw new Error();
-      const st2=new Date(dt); if(isNaN(st2)) throw new Error();
-      syncedOffsetMs=(st2.getTime()+(t1-t0)/2)-Date.now(); return true;
-    } catch{}
-    syncedOffsetMs=0; return false;
+    syncedOffsetMs = 0;
+    return false;
   }
 }
 async function syncTime(showUI=false) {
@@ -1112,25 +1109,32 @@ barContainer.addEventListener("mouseleave",()=>{
   setTimeout(()=>bar.classList.remove("hover-release"),400);
 });
 
+let _lastDocTitle = "", _lastTimerStr = "", _lastNextStr = "", _lastTimerHidden = null, _lastWarnState = null, _lastBarPctStr = "";
+function setDocTitleSafe(title) {
+  if (title !== _lastDocTitle) {
+    _lastDocTitle = title;
+    document.title = title;
+  }
+}
 function updateDocumentTitle(state) {
   if (GRADE === null) {
-    document.title = "Choose a Grade | BSMS Countdown";
+    setDocTitleSafe("Choose a Grade | BSMS Countdown");
     return;
   }
   if (!settings.liveTitle) {
-    document.title = "BSMS Countdown";
+    setDocTitleSafe("BSMS Countdown");
     return;
   }
   if (!state) return;
   
   if (state.isWeekend) {
-    document.title = "Weekend | BSMS Countdown";
+    setDocTitleSafe("Weekend | BSMS Countdown");
   } else if (state.isAfterSchool) {
-    document.title = "School has ended.";
+    setDocTitleSafe("School has ended.");
   } else if (state.key.startsWith("before-school")) {
-    document.title = `${state.remainingText} until school starts`;
+    setDocTitleSafe(`${state.remainingText} until school starts`);
   } else {
-    document.title = `${state.remainingText} left in ${state.label}`;
+    setDocTitleSafe(`${state.remainingText} left in ${state.label}`);
   }
 }
 
@@ -1152,24 +1156,47 @@ function updateLabel(){
     lastPeriod=displayLabel;
     logToConsole(`Period changed to: "${displayLabel}"`,'info');
   }
-  if(isTimerHidden(state)){timerEl.style.display="none";}
-  else{
-    timerEl.style.display="";
-    if(timerHovered){const st=getCurrentState(now);timerEl.textContent=st.msLeftRaw!==undefined?formatTimeMs(st.msLeftRaw):st.remainingText;}
-    else timerEl.textContent=state.remainingText||"0:00";
+  const hidden = isTimerHidden(state);
+  if (hidden !== _lastTimerHidden) {
+    _lastTimerHidden = hidden;
+    timerEl.style.display = hidden ? "none" : "";
   }
-  nextPreview.textContent=settings.nextPeriod?(state.nextLabel||""):"";
+  if (!hidden) {
+    let nextTimerStr;
+    if (timerHovered) {
+      const st = getCurrentState(now);
+      nextTimerStr = st.msLeftRaw !== undefined ? formatTimeMs(st.msLeftRaw) : st.remainingText;
+    } else {
+      nextTimerStr = state.remainingText || "0:00";
+    }
+    if (nextTimerStr !== _lastTimerStr) {
+      _lastTimerStr = nextTimerStr;
+      timerEl.textContent = nextTimerStr;
+    }
+  }
+  const nextStr = settings.nextPeriod ? (state.nextLabel || "") : "";
+  if (nextStr !== _lastNextStr) {
+    _lastNextStr = nextStr;
+    nextPreview.textContent = nextStr;
+  }
   const isWarn=state.msLeft!==undefined&&state.msLeft<=WARN_MINUTES*60000&&state.msLeft>0;
-  if(settings.warnPulse&&!settings.reduceMotion) barContainer.classList.toggle("warn-pulse",isWarn);
-  else barContainer.classList.remove("warn-pulse");
+  const warnActive = !!(settings.warnPulse && !settings.reduceMotion && isWarn);
+  if (warnActive !== _lastWarnState) {
+    _lastWarnState = warnActive;
+    barContainer.classList.toggle("warn-pulse", warnActive);
+  }
 }
 function updateBar(){
   if(eggs.firedrill) return;
   const pct=getCurrentState(getNow()).percent; barActualPercent=pct;
-  if(!barHoverActive) bar.style.width=pct+"%";
+  const pctStr = pct + "%";
+  if(!barHoverActive && pctStr !== _lastBarPctStr) {
+    _lastBarPctStr = pctStr;
+    bar.style.width = pctStr;
+  }
   if(settings.reduceMotion) return;
-  overlay.style.transition="none"; overlay.style.width="0%"; overlay.style.opacity=1;
-  setTimeout(()=>{overlay.style.transition=`width ${SHIMMER_DURATION/1000}s ease,opacity ${SHIMMER_DURATION/1000}s ease`;overlay.style.width="100%";overlay.style.opacity=0;},50);
+  overlay.style.transition="none"; overlay.style.transform="scaleX(0)"; overlay.style.opacity=1;
+  setTimeout(()=>{overlay.style.transition=`transform ${SHIMMER_DURATION/1000}s ease,opacity ${SHIMMER_DURATION/1000}s ease`;overlay.style.transform="scaleX(1)";overlay.style.opacity=0;},50);
 }
 
 let eggModeActive=false,eggModeBuffer="",eggModeTimer=null,eggModeCooldown=false;
@@ -1563,9 +1590,11 @@ function loadConfig() {
   try {
     const raw = localStorage.getItem("bsms_countdown_prefs");
     if (!raw) return null;
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : null;
   } catch(e) {
-    console.error("Failed to load config", e);
+    try { localStorage.removeItem("bsms_countdown_prefs"); } catch {}
+    console.warn("Cleared invalid local countdown config");
     return null;
   }
 }
@@ -1599,8 +1628,8 @@ function applySavedConfig(saved) {
     applyTextSize(saved.currentTextScale);
   }
 
-  if (saved.currentFont) {
-    currentFont = saved.currentFont;
+  if (saved.currentFont && /^[a-zA-Z0-9 _-]{1,64}$/.test(String(saved.currentFont).trim())) {
+    currentFont = String(saved.currentFont).trim();
     document.documentElement.style.setProperty("--font", `'${currentFont}', cursive`);
     buildFontList();
   }
@@ -1702,21 +1731,43 @@ function syncAuthSession() {
   const btn = document.getElementById("controls-btn");
   
   if (auth.loggedIn && auth.uid) {
-    const avatarUrl = auth.avatar || auth.pfp || '';
-    
+    const rawAvatarUrl = auth.avatar || auth.pfp || '';
+    let avatarUrl = '';
+    if (typeof rawAvatarUrl === 'string') {
+      const trimmed = rawAvatarUrl.trim();
+      if (trimmed && !/[\x00-\x1f\x7f]/.test(trimmed)) {
+        if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+          avatarUrl = trimmed;
+        } else {
+          try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+              avatarUrl = parsed.href;
+            }
+          } catch (e) {}
+        }
+      }
+    }
+    const fallbackSvg = "data:image/svg+xml;utf8,<svg viewBox='0 0 24 24' width='28' height='28' stroke='currentColor' stroke-width='2' fill='none'><circle cx='12' cy='8' r='5'/><path d='M3 21v-2a7 7 0 0 1 14 0v2'/></svg>";
+
     btn.innerHTML = '';
     const headerImg = document.createElement('img');
     headerImg.className = 'header-avatar';
     headerImg.alt = 'Avatar';
     headerImg.onerror = function() {
-      this.src = "data:image/svg+xml;utf8,<svg viewBox='0 0 24 24' width='28' height='28' stroke='currentColor' stroke-width='2' fill='none'><circle cx='12' cy='8' r='5'/><path d='M3 21v-2a7 7 0 0 1 14 0v2'/></svg>";
+      this.src = fallbackSvg;
     };
-    headerImg.src = avatarUrl;
+    headerImg.src = avatarUrl || fallbackSvg;
     btn.appendChild(headerImg);
     
     const accImg = document.getElementById("account-avatar-img");
-    accImg.style.display = ""; 
-    accImg.src = avatarUrl;
+    if (avatarUrl) {
+      accImg.style.display = ""; 
+      accImg.src = avatarUrl;
+    } else {
+      accImg.style.display = "none";
+      accImg.removeAttribute("src");
+    }
 
     document.getElementById("account-display-name").textContent = auth.displayName || 'User';
     document.getElementById("account-username-text").textContent = '@' + (auth.username || 'username');
@@ -1726,8 +1777,13 @@ function syncAuthSession() {
       
       const localSettings = localStorage.getItem("bsms_countdown_prefs");
       if (localSettings) {
-        apiFetch('/api/account', { method: 'PUT', body: JSON.stringify({ countdown_preferences: JSON.parse(localSettings) }) })
-          .catch(e => console.error("[BSMS Web :: API] Failed to sync local preferences to cloud", e));
+        try {
+          const parsedLocal = JSON.parse(localSettings);
+          if (parsedLocal && typeof parsedLocal === 'object') {
+            apiFetch('/api/account', { method: 'PUT', body: JSON.stringify({ countdown_preferences: parsedLocal }) })
+              .catch(e => console.error("[BSMS Web :: API] Failed to sync local preferences to cloud", e));
+          }
+        } catch (e) {}
         localStorage.removeItem("bsms_countdown_prefs");
       }
 

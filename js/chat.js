@@ -59,11 +59,12 @@ document.addEventListener('error', (event) => {
 
 const ImageViewer = {
     open: function(src) {
-        if (!src) return;
+        const safeSrc = Utils.safeUrl(src, true);
+        if (!safeSrc) return;
         const modal = document.getElementById('imageViewerModal');
         const img = document.getElementById('imageViewerImg');
         if (!modal || !img) return;
-        img.src = src;
+        img.src = safeSrc;
         modal.classList.add('show');
     },
     close: function() {
@@ -84,6 +85,40 @@ window.addEventListener('keydown', (e) => {
 
 const Utils = {
     safeKey: (value) => { const key = String(value ?? ''); return /^[A-Za-z0-9_-]{1,128}$/.test(key) ? key : ''; },
+    safeUrl: (raw, allowBlob = false) => {
+        if (typeof raw !== 'string') return '';
+        const trimmed = raw.trim();
+        if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return '';
+        if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+        if (allowBlob && /^blob:https?:\/\/[^\s"'<>]+$/i.test(trimmed)) return trimmed;
+        try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
+        } catch (e) {}
+        return '';
+    },
+    safeCssColor: (raw) => {
+        if (typeof raw !== 'string') return '';
+        const trimmed = raw.trim();
+        return /^#[0-9a-f]{3,8}$/i.test(trimmed) || /^[a-z]{1,20}$/i.test(trimmed) ? trimmed : '';
+    },
+    safeCssValue: (raw) => {
+        if (typeof raw !== 'string') return '';
+        const trimmed = raw.trim();
+        if (!trimmed || trimmed.length > 64 || /[;{}()\\"'<>]/.test(trimmed)) return '';
+        if (/^#[0-9a-f]{3,8}$/i.test(trimmed) || /^[a-z0-9 ,.%()-]{1,64}$/i.test(trimmed)) return trimmed;
+        return '';
+    },
+    safeWallpaperUrl: (raw) => {
+        if (typeof raw !== 'string') return '';
+        const trimmed = raw.trim();
+        if (/^data:image\/(?:png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return trimmed;
+        const allowedRemotePrefix = window.BSMS_MEDIA_ORIGIN ? (window.BSMS_MEDIA_ORIGIN + '/') : '';
+        if ((allowedRemotePrefix && trimmed.startsWith(allowedRemotePrefix)) || trimmed.startsWith('/v1/media-public/')) {
+            return Utils.safeUrl(trimmed);
+        }
+        return '';
+    },
     jsArg: (value) => Utils.escapeHTML(JSON.stringify(String(value)).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')),
     escapeHTML: (str) => {
         if(typeof str !== 'string') return '';
@@ -100,7 +135,9 @@ const Utils = {
         const urlRegex = /(https?:\/\/[^\s<]+[^<.,:;"')\]\s])/gi;
         const escaped = Utils.escapeHTML(text);
         return escaped.replace(urlRegex, (url) => {
-            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-text-link">${url}</a>`;
+            const safeHref = Utils.safeUrl(url);
+            if (!safeHref) return url;
+            return `<a href="${Utils.escapeHTML(safeHref)}" target="_blank" rel="noopener noreferrer" class="chat-text-link">${url}</a>`;
         });
     },
     formatTime: (ts) => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
@@ -219,9 +256,21 @@ const AudioFX = {
 document.addEventListener('click', AudioFX.init, { once: true });
 
 const ApiClient = {
+    getSessionId: () => {
+        try {
+            const authRaw = JSON.parse(localStorage.getItem('bsms_auth_session') || localStorage.getItem('bsms_session') || 'null');
+            if (authRaw && authRaw.loggedIn && authRaw.sessionId) {
+                if (localStorage.getItem('session_id') !== authRaw.sessionId) {
+                    localStorage.setItem('session_id', authRaw.sessionId);
+                }
+                return String(authRaw.sessionId).trim();
+            }
+        } catch {}
+        return (localStorage.getItem('session_id') || "").trim();
+    },
     call: async (action, params = {}) => {
         try {
-            const sid = (localStorage.getItem('session_id') || "").trim();
+            const sid = ApiClient.getSessionId();
             if (!sid && action !== 'status') {
                 PollingManager.stop();
                 AuthManager.reject();
@@ -235,16 +284,15 @@ const ApiClient = {
             const data = await res.json().catch(() => ({}));
             
             if (res.status === 403 && data.account_status === "banned") {
-                // If banned, smoothly redirect to accounts.html which handles global bans visually
                 window.location.href = '/accounts.html';
                 return null;
             }
             if (res.status === 401 || (data && data.error === 'Unauthorized session.')) {
-                // Session expired or unauthenticated: stop background polling and prompt login cleanly
                 PollingManager.stop();
                 localStorage.removeItem('session_id');
                 localStorage.removeItem('bsms_auth_session');
                 localStorage.removeItem('bsms_session');
+                window.dispatchEvent(new Event('bsms:auth-changed'));
                 AuthManager.reject();
                 return null;
             }
@@ -270,30 +318,43 @@ const ApiClient = {
 };
 
 const PollingManager = {
+    stopped: false,
     start: async () => {
+        PollingManager.stopped = false;
         let ready = await PollingManager.syncGlobal();
-        while (!ready) {
+        let attempts = 0;
+        while (!ready && !PollingManager.stopped && attempts < 3) {
+            attempts++;
             await new Promise(resolve => setTimeout(resolve, 1500));
+            if (PollingManager.stopped || !(localStorage.getItem('session_id') || '').trim()) break;
             ready = await PollingManager.syncGlobal();
         }
-        State.syncInterval = setInterval(PollingManager.syncGlobal, 5000);
+        if (!PollingManager.stopped) {
+            if (State.syncInterval) clearInterval(State.syncInterval);
+            State.syncInterval = setInterval(PollingManager.syncGlobal, 5000);
+        }
+        return ready;
     },
     stop: () => {
+        PollingManager.stopped = true;
         clearInterval(State.syncInterval);
         clearInterval(State.msgInterval);
     },
     syncGlobal: async () => {
+        if (PollingManager.stopped) return false;
         try {
             const data = await ApiClient.call('sync');
-            if (!data) return;
+            if (!data) return false;
             
             if (data.myUid && State.user.uid !== data.myUid) {
                 State.user.uid = data.myUid;
                 let sessStr = localStorage.getItem('bsms_auth_session');
                 if (sessStr) {
-                    let sess = JSON.parse(sessStr);
-                    sess.uid = data.myUid;
-                    localStorage.setItem('bsms_auth_session', JSON.stringify(sess));
+                    try {
+                        let sess = JSON.parse(sessStr);
+                        sess.uid = data.myUid;
+                        localStorage.setItem('bsms_auth_session', JSON.stringify(sess));
+                    } catch (e) {}
                 }
             }
 
@@ -481,9 +542,10 @@ const UI = {
             for(let uid in c.members) {
                 const acc = State.accountsCache[uid] || { displayName: uid };
                 const uName = Utils.username(uid);
+                const safeAv = Utils.safeUrl(acc.avatar);
                 html += `<div style="padding:10px;background:var(--section-bg);border-radius:12px;display:flex;align-items:center;gap:12px;">
                     <div class="c-av" style="width:40px;height:40px;font-size:1.1rem;cursor:default;">
-                        <div class="c-av-inner">${acc.avatar ? `<img src="${Utils.escapeHTML(acc.avatar)}">` : uid.charAt(0).toUpperCase()}</div>
+                        <div class="c-av-inner">${safeAv ? `<img src="${Utils.escapeHTML(safeAv)}">` : Utils.escapeHTML(uid.charAt(0).toUpperCase())}</div>
                     </div>
                     <div style="text-align:left;">
                         <div style="font-weight:bold;color:var(--fg); display:flex; align-items:center;">${Utils.escapeHTML(acc.displayName || uName)} ${Utils.getBadgesHTML(uid)}</div>
@@ -502,10 +564,7 @@ const UI = {
             document.getElementById('gsThemeFg').value = c.config?.theme?.text || '#ffffff';
             document.getElementById('gsThemeAccent').value = c.config?.theme?.accent || '#BB001E';
             const bgVal = c.config?.theme?.background;
-            const isImage = bgVal && (
-                bgVal.startsWith('data:image/') ||
-                bgVal.startsWith(window.BSMS_MEDIA_ORIGIN + '/')
-            );
+            const isImage = Boolean(Utils.safeWallpaperUrl(bgVal));
             GroupManager.setThemeMode(isImage ? 'image' : 'color');
             document.getElementById('gsThemeBgColor').value = (bgVal && !isImage) ? bgVal : '#000000';
 
@@ -517,10 +576,11 @@ const UI = {
             document.getElementById('gsCustomCodeRow').style.display = isOwner ? 'flex' : 'none';
 
             const icn = document.getElementById('gsIconWrap');
-            if (c.config?.icon) {
-                icn.innerHTML = `<img src="${Utils.escapeHTML(c.config.icon)}" style="width:100px; height:100px; border-radius:50%; object-fit:cover; border:3px solid var(--accent); cursor:${isOwner?'pointer':'default'};" ${isOwner?`onclick="document.getElementById('gsIconUpload').click()"`:''}>`;
+            const safeIcon = Utils.safeUrl(c.config?.icon);
+            if (safeIcon) {
+                icn.innerHTML = `<img src="${Utils.escapeHTML(safeIcon)}" style="width:100px; height:100px; border-radius:50%; object-fit:cover; border:3px solid var(--accent); cursor:${isOwner?'pointer':'default'};" ${isOwner?`onclick="document.getElementById('gsIconUpload').click()"`:''}>`;
             } else {
-                icn.innerHTML = `<div style="width:100px; height:100px; border-radius:50%; background:var(--pill-bg); border:3px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:2.5rem; color:var(--fg); font-weight:bold; cursor:${isOwner?'pointer':'default'};" ${isOwner?`onclick="document.getElementById('gsIconUpload').click()"`:''}>${(c.name || '?').charAt(0).toUpperCase()}</div>`;
+                icn.innerHTML = `<div style="width:100px; height:100px; border-radius:50%; background:var(--pill-bg); border:3px solid var(--border); display:flex; align-items:center; justify-content:center; font-size:2.5rem; color:var(--fg); font-weight:bold; cursor:${isOwner?'pointer':'default'};" ${isOwner?`onclick="document.getElementById('gsIconUpload').click()"`:''}>${Utils.escapeHTML((c.name || '?').charAt(0).toUpperCase())}</div>`;
             }
 
             document.getElementById('gsRenameInput').value = c.name;
@@ -693,7 +753,8 @@ const SearchManager = {
             let html = '';
             matches.slice(0,10).forEach(u => {
                 const dot = u.online ? `<div class="status-dot online"></div>` : `<div class="status-dot"></div>`;
-                const avHtml = u.avatar ? `<img src="${Utils.escapeHTML(u.avatar)}">` : u.displayName.charAt(0).toUpperCase();
+                const safeAv = Utils.safeUrl(u.avatar);
+                const avHtml = safeAv ? `<img src="${Utils.escapeHTML(safeAv)}">` : Utils.escapeHTML(u.displayName.charAt(0).toUpperCase());
                 const uColor = Utils.nameColor(u.uid);
                 const uColorStyle = uColor ? `style="color:${Utils.escapeHTML(uColor)}; font-weight:bold;"` : '';
                 html += `
@@ -798,14 +859,16 @@ const SidebarManager = {
                     title = acc.displayName || acc.username || targetUid;
                     const uData = State.usersCache[targetUid];
                     isOnline = uData?.status === 'online' && (Date.now() - (uData.lastSeen || 0) < 25000);
-                    avHtml = acc.avatar ? `<img src="${Utils.escapeHTML(acc.avatar)}">` : title.charAt(0).toUpperCase();
+                    const safeAv = Utils.safeUrl(acc.avatar);
+                    avHtml = safeAv ? `<img src="${Utils.escapeHTML(safeAv)}">` : Utils.escapeHTML(title.charAt(0).toUpperCase());
                 } else {
                     title = "Unknown User";
                     avHtml = title.charAt(0).toUpperCase();
                 }
             } else {
-                if (c.config?.icon) avHtml = `<img src="${Utils.escapeHTML(c.config.icon)}">`;
-                else avHtml = title ? title.charAt(0).toUpperCase() : "?";
+                const safeIcon = Utils.safeUrl(c.config?.icon);
+                if (safeIcon) avHtml = `<img src="${Utils.escapeHTML(safeIcon)}">`;
+                else avHtml = title ? Utils.escapeHTML(title.charAt(0).toUpperCase()) : "?";
             }
 
             const activeCls = State.activeChannelId === id ? 'active' : '';
@@ -1284,7 +1347,12 @@ const ChatManager = {
         }
         const preview = document.getElementById(`att-preview-${msgId}`);
         if (!preview) return;
-        const source = Utils.escapeHTML(message.content);
+        const safeUrl = Utils.safeUrl(message.content, true);
+        if (!safeUrl) {
+            UI.showToast('This attachment is unavailable.', 'error');
+            return;
+        }
+        const source = Utils.escapeHTML(safeUrl);
         if (message.attachmentMimeType?.startsWith('image/')) {
             preview.innerHTML = `<img src="${source}" alt="Attachment" onclick="ImageViewer.open(this.src)" style="max-width:100%;border-radius:10px;display:block;cursor:pointer;">`;
         } else {
@@ -1302,19 +1370,18 @@ const ChatManager = {
         const mv = document.getElementById('mainView');
 
         if(c._type === 'gcs' && c.config?.theme) {
-            mv.style.setProperty('--chat-fg', c.config.theme.text || 'var(--fg)');
-            mv.style.setProperty('--chat-accent', c.config.theme.accent || 'var(--accent)');
+            mv.style.setProperty('--chat-fg', Utils.safeCssColor(c.config.theme.text) || 'var(--fg)');
+            mv.style.setProperty('--chat-accent', Utils.safeCssColor(c.config.theme.accent) || 'var(--accent)');
             if(c.config.theme.background) {
-                const background = String(c.config.theme.background);
-                const isImage = background.startsWith('data:image/') ||
-                    background.startsWith(window.BSMS_MEDIA_ORIGIN + '/');
-                if (isImage) {
-                    const cssUrl = background.replace(/["\\\\]/g, '');
+                const safeWp = Utils.safeWallpaperUrl(c.config.theme.background);
+                if (safeWp) {
+                    const cssUrl = safeWp.replace(/["'()\\\r\n]/g, '');
                     mv.style.setProperty('--chat-wp', `url("${cssUrl}")`);
                     mv.style.setProperty('--chat-wp-dim', '0.55');
                     mv.style.setProperty('--chat-bg', 'transparent');
                 } else {
-                    mv.style.setProperty('--chat-bg', background);
+                    const safeBg = Utils.safeCssColor(c.config.theme.background) || Utils.safeCssValue(c.config.theme.background);
+                    if (safeBg) mv.style.setProperty('--chat-bg', safeBg);
                     mv.style.removeProperty('--chat-wp');
                     mv.style.removeProperty('--chat-wp-dim');
                 }
@@ -1345,7 +1412,8 @@ const ChatManager = {
                 } else if (otherUid) {
                     avWrap.classList.add('user-pfp-trigger');
                     avWrap.style.cursor = 'pointer';
-                    const avHtml = otherAcc.avatar ? `<img src="${Utils.escapeHTML(otherAcc.avatar)}">` : (otherAcc.displayName || otherUid).charAt(0).toUpperCase();
+                    const safeOtherAv = Utils.safeUrl(otherAcc.avatar);
+                    const avHtml = safeOtherAv ? `<img src="${Utils.escapeHTML(safeOtherAv)}">` : Utils.escapeHTML((otherAcc.displayName || otherUid).charAt(0).toUpperCase());
                     avEl.innerHTML = avHtml;
                     avWrap.setAttribute('data-uid', otherUid);
                 }
@@ -1585,7 +1653,8 @@ const ChatManager = {
             } else {
                 const sAcc = State.accountsCache[m.senderUid] || {};
                 const sDisp = Utils.displayName(m.senderUid, c);
-                const sAvHtml = sAcc.avatar ? `<img src="${Utils.escapeHTML(sAcc.avatar)}">` : sDisp.charAt(0).toUpperCase();
+                const safeSenderAv = Utils.safeUrl(sAcc.avatar);
+                const sAvHtml = safeSenderAv ? `<img src="${Utils.escapeHTML(safeSenderAv)}">` : Utils.escapeHTML(sDisp.charAt(0).toUpperCase());
                 pfpElement = `<div class="msg-pfp-trigger user-pfp-trigger" data-uid="${Utils.safeKey(m.senderUid)}" title="Click or hover to view profile" style="margin-bottom:4px;">
                     <div class="c-av" style="width:34px;height:34px;font-size:0.95rem;">
                         <div class="c-av-inner">${sAvHtml}</div>
@@ -1599,12 +1668,12 @@ const ChatManager = {
 
         if (!isSysBot) {
             const disp = Utils.displayName(m.senderUid, c);
-            const nColor = Utils.nameColor(m.senderUid) || m.senderColor;
+            const nColor = Utils.safeCssColor(Utils.nameColor(m.senderUid) || m.senderColor);
             const colorStyle = nColor ? `style="color:${Utils.escapeHTML(nColor)}; font-weight:bold;"` : '';
             if (!isMine) {
                 html += `<div class="msg-author user-pfp-trigger" data-uid="${Utils.safeKey(m.senderUid)}" ${colorStyle} title="Click or hover to view profile" onclick="SearchManager.startDM('${Utils.safeKey(m.senderUid)}')">${Utils.escapeHTML(disp)}</div>`;
             } else {
-                html += `<div class="msg-author my-msg-author" data-uid="${Utils.safeKey(m.senderUid)}" style="align-self:flex-end; text-align:right; margin:0 12px 4px; ${nColor ? `color:${nColor}; font-weight:bold;` : ''}" title="You">${Utils.escapeHTML(disp)}</div>`;
+                html += `<div class="msg-author my-msg-author" data-uid="${Utils.safeKey(m.senderUid)}" style="align-self:flex-end; text-align:right; margin:0 12px 4px; ${nColor ? `color:${Utils.escapeHTML(nColor)}; font-weight:bold;` : ''}" title="You">${Utils.escapeHTML(disp)}</div>`;
             }
         }
         if (isSysBot) html += `<div class="msg-author">BSMS Web</div>`;
@@ -1626,7 +1695,7 @@ const ChatManager = {
                 const repMsg = c.messages[m.status.repliedTo];
                 if(repMsg) {
                     const repDisp = Utils.displayName(repMsg.senderUid, c);
-                    const repColor = Utils.nameColor(repMsg.senderUid) || repMsg.senderColor;
+                    const repColor = Utils.safeCssColor(Utils.nameColor(repMsg.senderUid) || repMsg.senderColor);
                     const repColorStyle = repColor ? `style="color:${Utils.escapeHTML(repColor)}; font-weight:bold;"` : '';
                     let repSnippet = repMsg.status?.unsent ? "Unsent message" : (repMsg.status?.deletedByMod ? "Deleted message" : (repMsg.contentType === 'text' ? repMsg.content : (repMsg.contentType === 'poll' ? repMsg.content.pollQuestion : (repMsg.contentType === 'audio' ? 'Voice message' : 'Attachment'))));
                     content += `<div class="quote-box" onclick="ScrollManager.scrollToMessage('${Utils.safeKey(m.status.repliedTo)}')">
@@ -1636,34 +1705,35 @@ const ChatManager = {
                 }
             }
 
-            if (m.contentType === 'audio' && m.content) {
+            const safeMediaSrc = ['audio', 'image', 'video', 'file'].includes(m.contentType) ? Utils.safeUrl(m.content, true) : '';
+            if (m.contentType === 'audio' && safeMediaSrc) {
                 content += `
                 <div class="audio-player">
                     <button class="ap-btn" id="ap-btn-${Utils.safeKey(msgId)}"><svg class="ic"><use href="#ico-play"></use></svg></button>
                     <div class="ap-track"><div class="ap-progress" id="ap-prog-${Utils.safeKey(msgId)}"></div></div>
                     <div class="ap-time" id="ap-time-${Utils.safeKey(msgId)}">0:00</div>
-                    <audio id="ap-src-${Utils.safeKey(msgId)}" src="${Utils.escapeHTML(m.content)}" preload="metadata"></audio>
+                    <audio id="ap-src-${Utils.safeKey(msgId)}" src="${Utils.escapeHTML(safeMediaSrc)}" preload="metadata"></audio>
                 </div>`;
-            } else if (m.contentType === 'image' && m.content) {
+            } else if (m.contentType === 'image' && safeMediaSrc) {
                 const imageName = Utils.escapeHTML(m.attachmentName || 'Image');
                 content += `
                 <div class="attachment-item" style="margin-top:4px; max-width:360px;">
-                    <img src="${Utils.escapeHTML(m.content)}" alt="${imageName}" loading="lazy"
+                    <img src="${Utils.escapeHTML(safeMediaSrc)}" alt="${imageName}" loading="lazy"
                         onclick="ImageViewer.open(this.src)"
                         style="display:block; max-width:100%; max-height:360px; border-radius:12px; object-fit:contain; cursor:zoom-in;">
                     <div style="padding:7px 2px 0; color:var(--fg2); font-size:0.82rem; overflow-wrap:anywhere;">${imageName}</div>
                 </div>`;
-            } else if (m.contentType === 'video' && m.content) {
+            } else if (m.contentType === 'video' && safeMediaSrc) {
                 content += `
                 <div class="attachment-item" style="margin-top:4px; max-width:360px;">
-                    <video src="${Utils.escapeHTML(m.content)}" controls playsinline preload="metadata"
+                    <video src="${Utils.escapeHTML(safeMediaSrc)}" controls playsinline preload="metadata"
                         style="display:block; width:100%; max-height:360px; border-radius:12px; background:#000;"></video>
                     <div style="padding:7px 2px 0; color:var(--fg2); font-size:0.82rem; overflow-wrap:anywhere;">${Utils.escapeHTML(m.attachmentName || 'Video')}</div>
                 </div>`;
-            } else if (m.contentType === 'file' && m.content) {
+            } else if (m.contentType === 'file' && safeMediaSrc) {
                 const fileName = Utils.escapeHTML(m.attachmentName || 'Download attachment');
                 content += `
-                <a class="attachment-item" href="${Utils.escapeHTML(m.content)}" download="${fileName}" rel="noopener noreferrer"
+                <a class="attachment-item" href="${Utils.escapeHTML(safeMediaSrc)}" download="${fileName}" rel="noopener noreferrer"
                     style="display:flex; align-items:center; gap:10px; max-width:320px; margin-top:4px; padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:rgba(0,0,0,0.18); color:var(--fg); text-decoration:none;">
                     <svg class="ic" style="width:22px;height:22px;flex-shrink:0;"><use href="#ico-file"></use></svg>
                     <span style="min-width:0; overflow-wrap:anywhere;">${fileName}</span>
@@ -1682,7 +1752,8 @@ const ChatManager = {
                 const isMember = Boolean(State.channels[gCid]);
                 const requestedCount = Number(inv.memberCount);
                 const count = isMember ? Object.keys(State.channels[gCid].members || {}).length : (Number.isFinite(requestedCount) ? Math.max(1, Math.min(100000, Math.trunc(requestedCount))) : 1);
-                const avHtml = inv.groupIcon ? `<img src="${Utils.escapeHTML(inv.groupIcon)}">` : gName.charAt(0).toUpperCase();
+                const safeInvIcon = Utils.safeUrl(inv.groupIcon);
+                const avHtml = safeInvIcon ? `<img src="${Utils.escapeHTML(safeInvIcon)}">` : Utils.escapeHTML(gName.charAt(0).toUpperCase());
 
                 content += `
                 <div class="invite-card">
@@ -1822,18 +1893,20 @@ const LinkPreviewManager = {
             return;
         }
 
-        const safeUrl = Utils.escapeHTML(data.url || '#');
+        const validUrl = Utils.safeUrl(data.url);
+        const safeUrl = Utils.escapeHTML(validUrl || '#');
         const safeTitle = Utils.escapeHTML(data.title || '');
         const safeDesc = Utils.escapeHTML(data.description || '');
         let safeSite = Utils.escapeHTML(data.siteName || '');
         if (!safeSite) {
-            try { safeSite = new URL(data.url).hostname; } catch(e) { safeSite = 'Website'; }
+            try { safeSite = Utils.escapeHTML(new URL(validUrl || data.url).hostname); } catch(e) { safeSite = 'Website'; }
         }
-        const hasImage = Boolean(data.image);
+        const safeImage = Utils.safeUrl(data.image);
+        const hasImage = Boolean(safeImage);
 
         let imgHtml = '';
         if (hasImage) {
-            imgHtml = `<div class="lp-img-wrap"><img src="${Utils.escapeHTML(data.image)}" alt="Preview" loading="lazy" onerror="this.parentElement.remove()"></div>`;
+            imgHtml = `<div class="lp-img-wrap"><img src="${Utils.escapeHTML(safeImage)}" alt="Preview" loading="lazy" onerror="this.parentElement.remove()"></div>`;
         }
 
         container.innerHTML = `
@@ -1941,7 +2014,8 @@ const ProfileHoverManager = {
         const acc = State.accountsCache[uid] || {};
         const dName = acc.displayName || acc.username || uid;
         const uName = acc.username || uid;
-        const avHtml = acc.avatar ? `<img src="${Utils.escapeHTML(acc.avatar)}">` : dName.charAt(0).toUpperCase();
+        const safeHoverAv = Utils.safeUrl(acc.avatar);
+        const avHtml = safeHoverAv ? `<img src="${Utils.escapeHTML(safeHoverAv)}">` : Utils.escapeHTML(dName.charAt(0).toUpperCase());
 
         const avEl = document.getElementById('phpAvatar');
         const nameEl = document.getElementById('phpName');
@@ -2011,16 +2085,25 @@ const AuthManager = {
             }
         } catch(e) {}
 
-        const sessionStr = localStorage.getItem('bsms_auth_session');
+        const sessionStr = localStorage.getItem('bsms_auth_session') || localStorage.getItem('bsms_session');
         if (!sessionStr) { AuthManager.reject(); return; }
 
+        let sess = null;
         try {
-            const sess = JSON.parse(sessionStr);
-            if (!sess.loggedIn || (!sess.username && !sess.uid)) { AuthManager.reject(); return; }
+            sess = JSON.parse(sessionStr);
+        } catch (e) {
+            localStorage.removeItem('bsms_auth_session');
+            localStorage.removeItem('bsms_session');
+            AuthManager.reject();
+            return;
+        }
 
-            const sid = (localStorage.getItem('session_id') || sess.sessionId || "").trim();
+        try {
+            if (!sess || typeof sess !== 'object' || !sess.loggedIn || (!sess.username && !sess.uid)) { AuthManager.reject(); return; }
+
+            const sid = (sess.sessionId || localStorage.getItem('session_id') || "").trim();
             if (!sid) { AuthManager.reject(); return; }
-            if (!localStorage.getItem('session_id')) localStorage.setItem('session_id', sid);
+            if (localStorage.getItem('session_id') !== sid) localStorage.setItem('session_id', sid);
 
             State.user = { 
                 uid: sess.uid || sess.username, 
@@ -2032,12 +2115,16 @@ const AuthManager = {
 
             UI.setLoad(40, "Connecting to Server");
             const statusRes = await ApiClient.call('status', { status: 'online' });
-            if (!statusRes) return;
+            if (!statusRes || PollingManager.stopped) return;
             
             document.getElementById('loginModal').classList.remove('show');
+            if (window.VoiceChatManager && typeof window.VoiceChatManager.syncAuth === 'function') {
+                window.VoiceChatManager.syncAuth(true);
+            }
             UI.setLoad(70, "Downloading Conversations");
 
             await PollingManager.start();
+            if (PollingManager.stopped) return;
             SearchManager.init();
             ScrollManager.init();
             ContextMenu.init();
@@ -2046,12 +2133,21 @@ const AuthManager = {
 
             UI.setLoad(90, "Opening conversation");
             await Router.resolvePendingRoute();
+            if (PollingManager.stopped) return;
             if (State.activeChannelId) {
                 let loaded = await (State.activeMessageLoad || PollingManager.syncMessages());
-                while (!loaded) {
+                let msgAttempts = 0;
+                while (!loaded && !PollingManager.stopped && State.activeChannelId && msgAttempts < 3) {
+                    msgAttempts++;
                     UI.setLoad(95, "Waiting for chat data");
                     await new Promise(resolve => setTimeout(resolve, 1500));
+                    if (PollingManager.stopped || !State.activeChannelId) break;
                     loaded = await PollingManager.syncMessages();
+                }
+                if (PollingManager.stopped) return;
+                if (!loaded) {
+                    const spinner = document.getElementById('chatLoadingSpinner');
+                    if (spinner) spinner.style.display = 'none';
                 }
             }
             UI.setLoad(100, "Ready");
@@ -2130,10 +2226,13 @@ const AuthManager = {
     },
     reject: function() {
         PollingManager.stop();
+        if (window.VoiceChatManager && typeof window.VoiceChatManager.syncAuth === 'function') {
+            window.VoiceChatManager.syncAuth(false);
+        }
         if (State.syncInterval) clearInterval(State.syncInterval);
         if (State.msgInterval) clearInterval(State.msgInterval);
         UI.setLoad(100, "Ready");
-        document.getElementById('loginModal').classList.add('show');
+        document.getElementById('loginModal')?.classList.add('show');
     },
     quickDemoLogin: async function() {
         UI.setLoad(20, "Creating demo account");
@@ -2148,7 +2247,9 @@ const AuthManager = {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     username: username,
-                    password: password
+                    password: password,
+                    termsAccepted: true,
+                    privacyAcknowledged: true
                 })
             });
             const regData = await regRes.json();
@@ -2177,6 +2278,8 @@ const AuthManager = {
                 uid: uid,
                 username: username,
                 displayName: username,
+                pfp: '',
+                avatar: '',
                 nameColor: '#ef4444',
                 chatColor: '#ef4444'
             };
@@ -2184,6 +2287,7 @@ const AuthManager = {
             localStorage.setItem('session_id', sid);
             localStorage.setItem('bsms_auth_session', JSON.stringify(sessionObj));
             localStorage.setItem('bsms_session', JSON.stringify(sessionObj));
+            window.dispatchEvent(new Event('bsms:auth-changed'));
 
             document.getElementById('loginModal').classList.remove('show');
             await AuthManager.init();
@@ -2201,8 +2305,9 @@ const MediaManager = {
     },
     upload: async function(file, cid, channelType, mimeOverride = '') {
         const mimeType = String(mimeOverride || file.type || 'application/octet-stream').toLowerCase();
-        const sessionId = (localStorage.getItem('session_id') || '').trim();
-        const ticketResponse = await fetch(`${window.BSMS_MEDIA_ORIGIN}/v1/media-upload-ticket`, {
+        const sessionId = ApiClient.getSessionId();
+        const mediaOrigin = window.BSMS_MEDIA_ORIGIN || window.location.origin;
+        const ticketResponse = await fetch(`${mediaOrigin}/v1/media-upload-ticket`, {
             method: 'POST',
             mode: 'cors',
             cache: 'no-store',
@@ -2218,12 +2323,14 @@ const MediaManager = {
                 PollingManager.stop();
                 localStorage.removeItem('session_id');
                 localStorage.removeItem('bsms_auth_session');
+                localStorage.removeItem('bsms_session');
                 AuthManager.reject();
             }
             throw new Error(ticket.error || 'Could not authorize this upload.');
         }
 
-        const response = await fetch(ticket.uploadUrl, {
+        const uploadTarget = new URL(ticket.uploadUrl, mediaOrigin).href;
+        const response = await fetch(uploadTarget, {
             method: 'PUT',
             mode: 'cors',
             cache: 'no-store',
@@ -2838,7 +2945,8 @@ const GroupManager = {
             document.getElementById('joinTitle').innerText = gc.name;
             document.getElementById('joinDesc').innerText = "You have been invited to join this group.";
             const av = document.getElementById('joinAvatar');
-            if(gc.icon) av.innerHTML = `<img src="${Utils.escapeHTML(gc.icon)}">`;
+            const safeJoinIcon = Utils.safeUrl(gc.icon);
+            if(safeJoinIcon) av.innerHTML = `<img src="${Utils.escapeHTML(safeJoinIcon)}">`;
             else av.innerText = (gc.name || '?').charAt(0).toUpperCase();
 
             document.getElementById('btnJoinConfirm').onclick = () => this.confirmJoin(gcId, gc.requireApproval);
@@ -2914,10 +3022,12 @@ const GroupManager = {
             const u = c.joinRequests[uId];
             const acc = State.accountsCache[uId] || {};
             const dName = acc.displayName || u.displayName || u.username || uId;
-            const avHtml = acc.avatar ? `<img src="${Utils.escapeHTML(acc.avatar)}">` : dName.charAt(0).toUpperCase();
+            const safeReqAv = Utils.safeUrl(acc.avatar);
+            const avHtml = safeReqAv ? `<img src="${Utils.escapeHTML(safeReqAv)}">` : Utils.escapeHTML(dName.charAt(0).toUpperCase());
+            const uidAttr = Utils.escapeHTML(uId);
 
             html += `
-            <div class="member-item" id="req-item-${uId}" style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; background:var(--section-bg); border-radius:10px; border:1px solid var(--border);">
+            <div class="member-item" id="req-item-${Utils.safeKey(uId)}" style="display:flex; align-items:center; justify-content:space-between; padding:10px 12px; background:var(--section-bg); border-radius:10px; border:1px solid var(--border);">
                 <div style="display:flex; align-items:center; gap:10px;">
                     <div class="c-av" style="width:36px; height:36px; font-size:1rem;">
                         <div class="c-av-inner">${avHtml}</div>
@@ -2928,8 +3038,8 @@ const GroupManager = {
                     </div>
                 </div>
                 <div style="display:flex; gap:8px;">
-                    <button class="btn sec" style="width:auto; padding:5px 12px; font-size:0.85rem;" onclick="GroupManager.handleOwnerJoinDecision('${uId}', false)">Decline</button>
-                    <button class="btn" style="width:auto; padding:5px 12px; font-size:0.85rem;" onclick="GroupManager.handleOwnerJoinDecision('${uId}', true)">Accept</button>
+                    <button class="btn sec" style="width:auto; padding:5px 12px; font-size:0.85rem;" data-uid="${uidAttr}" onclick="GroupManager.handleOwnerJoinDecision(this.dataset.uid, false)">Decline</button>
+                    <button class="btn" style="width:auto; padding:5px 12px; font-size:0.85rem;" data-uid="${uidAttr}" onclick="GroupManager.handleOwnerJoinDecision(this.dataset.uid, true)">Accept</button>
                 </div>
             </div>`;
         }
@@ -3007,7 +3117,7 @@ const GroupManager = {
             <div class="member-item">
                 <div class="member-info">
                     <div class="c-av" style="width:40px; height:40px; font-size:1.1rem; cursor:default;">
-                        <div class="c-av-inner">${u.avatar ? `<img src="${Utils.escapeHTML(u.avatar)}">` : mId.charAt(0).toUpperCase()}</div>
+                        <div class="c-av-inner">${(() => { const sa = Utils.safeUrl(u.avatar); return sa ? `<img src="${Utils.escapeHTML(sa)}">` : Utils.escapeHTML(mId.charAt(0).toUpperCase()); })()}</div>
                     </div>
                     <div style="line-height:1.2;">
                         <div style="font-weight:bold; color:var(--fg); display:flex; align-items:center;">
@@ -3140,12 +3250,13 @@ const GroupManager = {
         let html = '';
         for(let uId in c.joinRequests) {
             let u = c.joinRequests[uId];
+            const uidAttr = Utils.escapeHTML(uId);
             html += `
             <div class="member-item" style="border-color:var(--accent);">
                 <div class="member-info"><div style="font-weight:bold; color:var(--fg);">@${Utils.escapeHTML(u.username)}</div></div>
                 <div style="display:flex; gap:8px;">
-                    <button class="btn sec" style="width:auto; padding:4px 8px; font-size:0.9rem;" onclick="GroupManager.approveJoin('${uId}', false)">Deny</button>
-                    <button class="btn" style="width:auto; padding:4px 8px; font-size:0.9rem;" onclick="GroupManager.approveJoin('${uId}', true)">Approve</button>
+                    <button class="btn sec" style="width:auto; padding:4px 8px; font-size:0.9rem;" data-uid="${uidAttr}" onclick="GroupManager.approveJoin(this.dataset.uid, false)">Deny</button>
+                    <button class="btn" style="width:auto; padding:4px 8px; font-size:0.9rem;" data-uid="${uidAttr}" onclick="GroupManager.approveJoin(this.dataset.uid, true)">Approve</button>
                 </div>
             </div>`;
         }
@@ -3280,7 +3391,7 @@ const NameColorManager = {
         }
         
         try {
-            const color = this.selectedColor.trim();
+            const color = Utils.safeCssColor(this.selectedColor) || '#ef4444';
             const sid = localStorage.getItem('session_id') || '';
             const res = await fetch('/api/auth', {
                 method: 'POST',
@@ -3335,7 +3446,11 @@ const NameColorManager = {
                 }
             }
             if (State.user && State.user.uid) {
-                document.querySelectorAll(`.my-msg-author, .msg-author[data-uid="${State.user.uid}"]`).forEach(el => {
+                const safeUidSelector = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+                    ? CSS.escape(State.user.uid)
+                    : Utils.safeKey(State.user.uid);
+                const selector = safeUidSelector ? `.my-msg-author, .msg-author[data-uid="${safeUidSelector}"]` : '.my-msg-author';
+                document.querySelectorAll(selector).forEach(el => {
                     el.style.color = color;
                     el.style.fontWeight = 'bold';
                 });
@@ -3372,8 +3487,9 @@ const NameColorManager = {
         }
         const avEl = document.getElementById('sbUserAvatar');
         if (avEl) {
-            if (acc.avatar) {
-                avEl.innerHTML = `<img src="${Utils.escapeHTML(acc.avatar)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">`;
+            const safeSbAv = Utils.safeUrl(acc.avatar);
+            if (safeSbAv) {
+                avEl.innerHTML = `<img src="${Utils.escapeHTML(safeSbAv)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover;">`;
             } else {
                 avEl.textContent = dName.charAt(0).toUpperCase();
             }

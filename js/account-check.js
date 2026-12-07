@@ -8,7 +8,10 @@
     const SESSION_KEY = 'bsms_auth_session';
 
     async function verifyAccountSync() {
-        const sessionStr = localStorage.getItem(SESSION_KEY);
+        let sessionStr = null;
+        try {
+            sessionStr = localStorage.getItem(SESSION_KEY);
+        } catch(e) { return; }
         if (!sessionStr) return;
 
         let session;
@@ -17,7 +20,10 @@
             if (!session.loggedIn) return;
         } catch(e) { return; }
 
-        const sessionId = localStorage.getItem('session_id') || "";
+        let sessionId = "";
+        try {
+            sessionId = localStorage.getItem('session_id') || "";
+        } catch(e) {}
 
         try {
             // Re-using the standard auth endpoint logic to get the latest profile
@@ -49,23 +55,37 @@
                 }
 
                 // Sync Avatar
-                const latestAvatar = remote.avatar || "";
+                const rawAvatar = typeof remote.avatar === 'string' ? remote.avatar.trim() : '';
+                let latestAvatar = '';
+                if (rawAvatar && /^\/(?!\/)/.test(rawAvatar)) {
+                    latestAvatar = rawAvatar;
+                } else if (rawAvatar) {
+                    try {
+                        const parsed = new URL(rawAvatar);
+                        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') latestAvatar = rawAvatar;
+                    } catch {}
+                }
                 if (session.pfp !== latestAvatar) {
                     session.pfp = latestAvatar;
                     updated = true;
-                    
+
                     // DOM Updates for Avatar (Images and Container Fallbacks)
                     document.querySelectorAll('.profile-avatar-img, .avatar-preview img').forEach(img => {
                         img.src = latestAvatar;
                     });
-                    
+
                     // If no avatar exists, fall back to initial letter dynamically
                     document.querySelectorAll('.avatar-container').forEach(container => {
+                        container.replaceChildren();
                         if (latestAvatar) {
-                            container.innerHTML = `<img src="${latestAvatar}" style="width:100%;height:100%;object-fit:cover;">`;
+                            const img = document.createElement('img');
+                            img.src = latestAvatar;
+                            img.alt = 'Avatar';
+                            img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+                            container.appendChild(img);
                             container.style.border = "none";
                         } else {
-                            container.innerHTML = latestName.charAt(0).toUpperCase();
+                            container.textContent = String(latestName || '?').charAt(0).toUpperCase();
                             container.style.border = "3px solid var(--red)";
                         }
                     });
@@ -73,7 +93,9 @@
 
                 // Write to local cache if changed
                 if (updated) {
-                    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+                    try {
+                        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+                    } catch(e) {}
                     console.log("[BSMS Web :: Sync] Local session cache updated to match database truth.");
                 }
             }

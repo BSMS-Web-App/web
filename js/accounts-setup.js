@@ -83,7 +83,9 @@ window.showBanScreen = function(banData) {
             } catch(e) {}
             
             localStorage.removeItem('bsms_auth_session');
+            localStorage.removeItem('bsms_session');
             localStorage.removeItem('bsms_banned_data');
+            window.dispatchEvent(new Event('bsms:auth-changed'));
             window.location.href = '/';
         };
         

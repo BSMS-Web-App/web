@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { handleApiCors } from '../lib/api-cors.js';
 import { db } from './db.js';
+import { legalAcceptanceRequired } from './legal-policy.js';
 import { moderateContent } from './moderation.js';
 
 const REPORTS_PATH = '/reports';
@@ -15,12 +16,16 @@ const MAX_DESCRIPTION = 5000;
 const MAX_STEPS = 2500;
 const SUBMISSION_COOLDOWN_MS = 60 * 1000;
 
+function validId(value, maxLen = 128) {
+    return typeof value === 'string' && value.length >= 8 && value.length <= maxLen && /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
 async function getUserBySession(sessionId) {
-    if (!sessionId || !db) return null;
+    if (!validId(sessionId, 256) || !db) return null;
     const snapshot = await db.ref('/accounts').once('value');
     const accounts = snapshot.val() || {};
     for (const [uid, account] of Object.entries(accounts)) {
-        if (account?.sessions?.[sessionId] && account.account_status !== 'banned') {
+        if (account && account.account_status !== 'deleted' && account.account_status !== 'banned' && account.sessions && Object.prototype.hasOwnProperty.call(account.sessions, sessionId)) {
             return { uid, account };
         }
     }
@@ -48,8 +53,14 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
     if (!db) return res.status(500).json({ error: 'The database is unavailable.' });
 
-    const user = await getUserBySession(req.headers['x-session-id']);
+    const user = await getUserBySession(String(req.headers['x-session-id'] || '').trim());
     if (!user) return res.status(401).json({ error: 'Please sign in to submit a report or feature request.' });
+    if (legalAcceptanceRequired(user.account)) {
+        return res.status(428).json({
+            error: 'Please review and accept the current Terms of Service and Privacy Policy before continuing.',
+            code: 'LEGAL_ACCEPTANCE_REQUIRED'
+        });
+    }
 
     const payload = req.body || {};
     const type = payload.type === 'feature' ? 'feature' : payload.type === 'bug' ? 'bug' : '';

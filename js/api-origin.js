@@ -10,8 +10,35 @@
 (() => {
     'use strict';
 
-    const API_ORIGIN = 'https://dev-api.bsms-web.com';
-    const MEDIA_ORIGIN = 'https://media.bsms-web.com';
+    const SPLIT_HOSTNAMES = new Set([
+        'bsms-web.com',
+        'www.bsms-web.com',
+        'bsms-web.vercel.app',
+        'bsmsweb.vercel.app',
+        'bsms-web-dev1.vercel.app',
+        'bsms-web-dev2.vercel.app',
+        'dev1.bsms-web.com',
+        'dev2.bsms-web.com',
+        'bsms-web-beta.vercel.app',
+        'bsms-web-development.vercel.app',
+        'bsms-web-dev3.vercel.app',
+        'bsms-web-dev4.vercel.app',
+        'dev7.bsms-web.com',
+        'bsms-web-dev7.vercel.app'
+    ]);
+    const BACKEND_BSMS_HOSTS = new Set([
+        'api.bsms-web.com',
+        'dev-api.bsms-web.com',
+        'media.bsms-web.com',
+        'voice.bsms-web.com'
+    ]);
+    const currentHost = window.location.hostname.toLowerCase();
+    const isSplitHost =
+        SPLIT_HOSTNAMES.has(currentHost) ||
+        (currentHost.endsWith('.bsms-web.com') && !BACKEND_BSMS_HOSTS.has(currentHost)) ||
+        /^bsms-?web(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(currentHost);
+    const API_ORIGIN = isSplitHost ? 'https://dev-api.bsms-web.com' : window.location.origin;
+    const MEDIA_ORIGIN = isSplitHost ? 'https://media.bsms-web.com' : window.location.origin;
     const API_PATH = /^\/(?:api(?:\/|$)|games\/saves(?:\/|$)|raw(?:\/|$))/;
     const originalFetch = window.fetch.bind(window);
 
@@ -21,7 +48,7 @@
     window.fetch = function(input, init) {
         // Application requests use URL strings. Leave Request objects and
         // unrelated external requests untouched.
-        if (typeof input !== 'string' && !(input instanceof URL)) {
+        if (!isSplitHost || (typeof input !== 'string' && !(input instanceof URL))) {
             return originalFetch(input, init);
         }
 

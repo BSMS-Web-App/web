@@ -8,14 +8,19 @@
     const SESSION_KEY = 'bsms_auth_session';
 
     // 1. Strict Requirement: Device ID must map to exact localStorage key "session_id"
-    let deviceId = localStorage.getItem('session_id');
-    if (!deviceId) {
-        // Fallback generator matching UUID v4 format
-        deviceId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-            const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-            return v.toString(16);
-        });
-        localStorage.setItem('session_id', deviceId);
+    let deviceId = '';
+    try {
+        deviceId = localStorage.getItem('session_id') || '';
+        if (!deviceId) {
+            // Fallback generator matching UUID v4 format
+            deviceId = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+                return v.toString(16);
+            });
+            localStorage.setItem('session_id', deviceId);
+        }
+    } catch (e) {
+        deviceId = 'fallback_' + Math.random().toString(36).substring(2, 10);
     }
 
     // Helper to lock the UI and enforce cross-page constraints
@@ -89,8 +94,13 @@
     // 4. Proactive Background Ping
     window.addEventListener('DOMContentLoaded', () => {
         // Only run proactive fetch check if logged in (or relying on device ID presence)
-        const session = localStorage.getItem(SESSION_KEY);
-        if (!session && !localStorage.getItem('bsms_banned_data')) return;
+        let session = null;
+        let hasBan = false;
+        try {
+            session = localStorage.getItem(SESSION_KEY);
+            hasBan = !!localStorage.getItem('bsms_banned_data');
+        } catch (e) {}
+        if (!session && !hasBan) return;
 
         originalFetch('/api/auth', {
             method: 'POST',
