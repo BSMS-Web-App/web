@@ -58,30 +58,27 @@ body::before {
   content: '';
   position: fixed;
   inset: 0;
-  background: radial-gradient(circle at calc(50% + (var(--mouse-x) * 10%)) calc(50% + (var(--mouse-y) * 10%)), 
-    rgba(187, 0, 30, 0.06) 0%, transparent 50%);
+  background: radial-gradient(circle at 50% 42%, rgba(187, 0, 30, 0.07) 0%, transparent 55%);
   z-index: -2;
   pointer-events: none;
 }
 
 .ambient-particles {
   position: fixed;
-  inset: 0;
+  top: -120px; left: 0; right: 0; bottom: 0;
   z-index: -1;
-  opacity: 0.25;
+  opacity: 0.18;
   pointer-events: none;
   background-image: 
     radial-gradient(var(--red-glow) 1.5px, transparent 1.5px);
   background-size: 60px 60px;
-  transform: perspective(1000px) rotateX(60deg) translateY(-100px) translateZ(-200px);
+  will-change: transform;
   animation: moveParticles 20s linear infinite;
-  mask-image: linear-gradient(to bottom, transparent, black 40%, transparent);
-  -webkit-mask-image: linear-gradient(to bottom, transparent, black 40%, transparent);
 }
 
 @keyframes moveParticles {
-  from { background-position: 0 0; }
-  to { background-position: 0 120px; }
+  from { transform: perspective(1000px) rotateX(60deg) translate3d(0, -100px, -200px); }
+  to { transform: perspective(1000px) rotateX(60deg) translate3d(0, 20px, -200px); }
 }
 
 /* Offline Banner */
@@ -105,9 +102,7 @@ body::before {
   transform: translateX(-50%);
   display: flex; align-items: center; justify-content: center;
   gap: 34px;
-  background: var(--glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(12, 12, 15, 0.88);
   border: 1px solid var(--glass-border);
   padding: 13px 38px;
   border-radius: 40px;
@@ -133,8 +128,7 @@ body::before {
   top: 24px; right: 32px;
   width: 54px; height: 54px;
   border-radius: 50%;
-  background: var(--glass-bg);
-  backdrop-filter: blur(12px);
+  background: rgba(12, 12, 15, 0.88);
   border: 1px solid var(--glass-border);
   display: flex; align-items: center; justify-content: center;
   cursor: pointer; z-index: 2001;
@@ -220,22 +214,20 @@ section {
 }
 
 .hero-glow {
-  position: absolute; width: 60vw; height: 60vw;
-  background: radial-gradient(circle, var(--red-glow) 0%, transparent 60%);
-  filter: blur(100px); opacity: 0.5; z-index: -1; pointer-events: none;
+  position: absolute; width: 65vw; height: 65vw;
+  background: radial-gradient(circle, rgba(187, 0, 30, 0.28) 0%, rgba(187, 0, 30, 0.12) 32%, rgba(187, 0, 30, 0.03) 56%, transparent 72%);
+  opacity: 0.6; z-index: -1; pointer-events: none;
+  will-change: transform, opacity;
   animation: pulseGlow 8s ease-in-out infinite alternate;
 }
-@keyframes pulseGlow { 0% { opacity: 0.3; transform: scale(0.9); } 100% { opacity: 0.6; transform: scale(1.1); } }
+@keyframes pulseGlow { 0% { opacity: 0.4; transform: scale(0.92); } 100% { opacity: 0.75; transform: scale(1.08); } }
 
 /* Hero Centerpiece CSS 3D Geometry */
 .hero-3d-scene {
   width: 320px; height: 320px; margin: -10px 0 36px; scale: 0.85;
   transform-style: preserve-3d;
+  will-change: transform;
   animation: rotateCore 30s infinite linear;
-  transform: 
-    rotateX(calc(var(--mouse-y) * -10deg)) 
-    rotateY(calc(var(--mouse-x) * 10deg));
-  transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .core-obj { position: absolute; inset: 0; transform-style: preserve-3d; }
 .core-ring {
@@ -243,15 +235,16 @@ section {
   border: 2px solid var(--red-dim); border-radius: 50%;
   transform-style: preserve-3d;
 }
-.core-ring:nth-child(1) { transform: rotateX(75deg); border-color: rgba(187,0,30,0.7); box-shadow: 0 0 30px var(--red-glow); }
+.core-ring:nth-child(1) { transform: rotateX(75deg); border-color: rgba(187,0,30,0.7); box-shadow: 0 0 24px var(--red-glow); }
 .core-ring:nth-child(2) { transform: rotateY(75deg); }
 .core-ring:nth-child(3) { transform: rotateX(45deg) rotateY(45deg); border-style: dashed; }
 
 .core-cube {
-  position: absolute; inset: 40px; background: rgba(187,0,30,0.08);
+  position: absolute; inset: 40px;
+  background: linear-gradient(135deg, rgba(187,0,30,0.16) 0%, rgba(16,4,8,0.28) 100%);
   border: 1px solid rgba(187,0,30,0.5);
-  box-shadow: 0 0 60px inset rgba(187,0,30,0.3);
-  backdrop-filter: blur(10px);
+  box-shadow: 0 0 42px inset rgba(187,0,30,0.28);
+  backface-visibility: visible;
 }
 .core-cube.front  { transform: translateZ(120px); display: flex; align-items: center; justify-content: center; }
 .core-cube.back   { transform: rotateY(180deg) translateZ(120px); }
@@ -317,7 +310,6 @@ section {
   border-radius: 20px;
   padding: 30px 20px;
   box-shadow: 0 10px 40px rgba(0,0,0,0.6), inset 0 0 20px rgba(187,0,30,0.1);
-  backdrop-filter: blur(10px);
   transition: transform 0.2s;
 }
 #demoCelebrationCanvas {
@@ -343,9 +335,10 @@ section {
   z-index: 10;
 }
 .demo-bar {
-  height: 100%; width: 0%; 
+  height: 100%; width: 100%; transform: scaleX(0); transform-origin: left center;
   background: var(--red); 
   border-radius: 8px;
+  will-change: transform;
 }
 .demo-disclaimer {
   font-size: 13.5px; color: rgba(255,255,255,0.4); 
@@ -356,7 +349,7 @@ section {
 /* Chat Visual */
 .visual-chat { transform-style: preserve-3d; position: relative; width: 100%; height: 100%; }
 .chat-panel {
-  position: absolute; background: var(--glass-bg); backdrop-filter: blur(16px); border: 1px solid var(--glass-border);
+  position: absolute; background: rgba(18, 18, 22, 0.88); border: 1px solid var(--glass-border);
   padding: 14px; border-radius: 14px; width: 85%; max-width: 280px; box-shadow: 0 20px 40px rgba(0,0,0,0.5);
   display: flex; gap: 14px; align-items: center; transform-style: preserve-3d; transition: transform 0.2s;
 }
@@ -386,8 +379,9 @@ section {
 /* Games Visual */
 .visual-games { width: 100%; height: 100%; position: relative; perspective: 1000px; transform-style: preserve-3d; }
 .game-shape {
-  position: absolute; background: linear-gradient(135deg, rgba(187,0,30,0.2) 0%, transparent 100%);
-  border: 1px solid rgba(187,0,30,0.6); backdrop-filter: blur(10px);
+  position: absolute; background: linear-gradient(135deg, rgba(187,0,30,0.22) 0%, rgba(18,18,24,0.45) 100%);
+  border: 1px solid rgba(187,0,30,0.6);
+  will-change: transform;
   animation: floatObj 6s ease-in-out infinite alternate;
 }
 .s1 { width: 80px; height: 80px; top: 25%; left: 20%; transform: rotateX(45deg) rotateY(20deg) translateZ(40px); border-radius: 12px; }
@@ -431,7 +425,7 @@ section {
 /* Changelog Visual */
 .visual-changelog { width: 100%; height: 100%; position: relative; perspective: 1000px; transform-style: preserve-3d; display: flex; justify-content: center; align-items: center; }
 .cl-window {
-  background: var(--glass-bg); backdrop-filter: blur(16px);
+  background: rgba(18, 18, 22, 0.88);
   border: 1px solid var(--glass-border); border-radius: 12px;
   width: 85%; max-width: 280px; padding: 16px;
   box-shadow: 0 20px 40px rgba(0,0,0,0.5);
@@ -446,7 +440,7 @@ section {
 .cl-dot:nth-child(3) { background: #27c93f; }
 .cl-body { display: flex; flex-direction: column; gap: 10px; position: relative; }
 .cl-line { height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08); position: relative; overflow: hidden; }
-.cl-line span { display: block; height: 100%; border-radius: 4px; background: var(--fg2); width: 0; animation: codeType 6s infinite ease-out; }
+.cl-line span { display: block; height: 100%; border-radius: 4px; background: var(--fg2); width: 100%; transform-origin: left center; transform: scaleX(0); animation: codeType 6s infinite ease-out; }
 .cl-line.cl-add span { background: #27c93f; box-shadow: 0 0 8px rgba(39,201,63,0.3); }
 .cl-line.cl-mod span { background: #ffbd2e; box-shadow: 0 0 8px rgba(255,189,46,0.3); }
 .cl-line.cl-del span { background: #ff5f56; box-shadow: 0 0 8px rgba(255,95,86,0.3); }
@@ -456,9 +450,9 @@ section {
 .cl-line:nth-child(4) span { animation-delay: 1.2s; }
 .cl-line:nth-child(5) span { animation-delay: 1.6s; }
 @keyframes codeType {
-  0%, 10% { width: 0%; }
-  30%, 85% { width: 100%; }
-  95%, 100% { width: 0%; }
+  0%, 10% { transform: scaleX(0); }
+  30%, 85% { transform: scaleX(1); }
+  95%, 100% { transform: scaleX(0); }
 }
 
 /* Announcements & Events Cards */
