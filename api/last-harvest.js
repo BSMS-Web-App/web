@@ -12,6 +12,7 @@
  */
 import crypto from 'node:crypto';
 import { db } from './db.js';
+import { handleApiCors } from '../lib/api-cors.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
 
 const STAGES = [
@@ -101,7 +102,7 @@ async function ensureFinisher(user,completedAt){
  return result.snapshot.val()||record;
 }
 async function resolveUser(sessionId){
- if(!sessionId)return null;
+ if(typeof sessionId!=='string'||!/^[a-zA-Z0-9_-]{8,128}$/.test(sessionId))return null;
  const indexRef=db.ref('/session_index/'+sessionId);
  const indexSnap=await indexRef.once('value');
  const indexed=indexSnap.val();
@@ -175,14 +176,8 @@ function cleanState(value){
   playerData:cleanPlayerData(v.playerData),playerDataUpdatedAt:Number(v.playerDataUpdatedAt)||0,prizeDisqualified:Boolean(v.prizeDisqualified),updatedAt:Date.now()};
 }
 export default async function handler(req,res){
+ if(!handleApiCors(req,res))return;
  res.setHeader('Cache-Control','no-store');
- if(req.method==='OPTIONS'){
-  const origin=req.headers.origin,host=req.headers.host;
-  if(origin&&(origin==='https://'+host||origin==='http://'+host)){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
-  res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers','Content-Type, X-Session-ID');
-  return res.status(204).end();
- }
  if(!['GET','POST'].includes(req.method))return res.status(405).json({error:'Method not allowed.'});
  if((req.method==='GET'&&req.query&&req.query.action==='tower-leaderboard')||(req.method==='POST'&&(req.body||{}).action==='tower-score'))return towerApi(req,res);
  const phase=eventPhase();

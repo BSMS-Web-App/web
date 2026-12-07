@@ -10,14 +10,18 @@ import { moderateContent } from './moderation.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
 import { mediaUrl } from '../lib/media-url.js';
 
+function validId(value, maxLen = 128) {
+    return typeof value === 'string' && value.length >= 1 && value.length <= maxLen && /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
 // Verify session belongs to an owner or admin
 async function verifyStaff(sessionId) {
-    if (!sessionId || !db) return null;
+    if (!validId(sessionId, 256) || !db) return null;
     const snap = await db.ref('/accounts').once('value');
     const accounts = snap.val() || {};
-    
+
     for (const [uid, acc] of Object.entries(accounts)) {
-        if (acc.sessions && acc.sessions[sessionId]) {
+        if (acc && acc.account_status !== 'deleted' && acc.sessions && acc.sessions[sessionId]) {
             if ((acc.role === 'owner' || acc.role === 'admin') && acc.account_status !== 'banned') {
                 return { uid, account: acc };
             }
@@ -38,11 +42,11 @@ export default async function handler(req, res) {
         try {
             const snap = await db.ref('/announcements').once('value');
             const data = snap.val() || {};
-            
+
             const announcements = Object.entries(data).map(([id, item]) => ({
                 id,
                 ...item,
-                authorAvatar: mediaUrl(item.authorAvatar)
+                authorAvatar: mediaUrl(item.authorAvatar) || ''
             })).sort((a, b) => (b.createdAt || b.timestamp || 0) - (a.createdAt || a.timestamp || 0));
 
             const recent = announcements.length > 0 ? announcements[0] : null;
@@ -60,7 +64,7 @@ export default async function handler(req, res) {
 
     // Authenticated actions (Create, Delete)
     if (req.method === 'POST') {
-        const sessionId = req.headers['x-session-id'] || req.query.sessionId;
+        const sessionId = String(req.headers['x-session-id'] || req.query.sessionId || '').trim();
         const staff = await verifyStaff(sessionId);
         if (!staff) {
             return res.status(403).json({ error: "Unauthorized: Administrator or Owner privileges required." });
@@ -69,18 +73,20 @@ export default async function handler(req, res) {
             return res.status(428).json({ error: 'Legal policy acceptance is required.', code: 'LEGAL_ACCEPTANCE_REQUIRED' });
         }
 
-        const payload = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+        const payload = typeof req.body === 'string' ? (() => {
+            try { return JSON.parse(req.body || '{}'); } catch { return {}; }
+        })() : (req.body || {});
         const action = req.query.action || payload.action;
 
         if (action === 'create' || !action) {
-            const title = (payload.title || '').trim();
-            const content = (payload.content || '').trim();
+            const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+            const content = typeof payload.content === 'string' ? payload.content.trim() : '';
 
-            if (!title) {
-                return res.status(400).json({ error: "Announcement title is required." });
+            if (!title || title.length > 200) {
+                return res.status(400).json({ error: "Announcement title must be 1 to 200 characters." });
             }
-            if (!content) {
-                return res.status(400).json({ error: "Announcement content is required." });
+            if (!content || content.length > 5000) {
+                return res.status(400).json({ error: "Announcement content must be 1 to 5,000 characters." });
             }
 
             const titleModeration = await moderateContent(title);
@@ -119,15 +125,15 @@ export default async function handler(req, res) {
             await newRef.set(announcement);
             const responseAnnouncement = {
                 ...announcement,
-                authorAvatar: mediaUrl(announcement.authorAvatar)
+                authorAvatar: mediaUrl(announcement.authorAvatar) || ''
             };
             return res.status(200).json({ success: true, announcement: responseAnnouncement });
         }
 
         if (action === 'delete') {
             const id = payload.id || payload.announcementId;
-            if (!id) {
-                return res.status(400).json({ error: "Missing announcement id to delete." });
+            if (!validId(id)) {
+                return res.status(400).json({ error: "Missing or invalid announcement id to delete." });
             }
 
             await db.ref(`/announcements/${id}`).remove();

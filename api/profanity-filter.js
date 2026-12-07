@@ -30,8 +30,7 @@ export default async function handler(req, res) {
             .replace(/\$/g, 's')
             .replace(/0/g, 'o');
 
-        const validTextRegex = /^[\x20-\x7E\p{Emoji}\s]*$/u;
-        if (!validTextRegex.test(normalized)) {
+        if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u202A-\u202E\u2066-\u2069]/.test(normalized)) {
             return res.status(400).json({ error: 'Invalid characters or formatting detected.' });
         }
 

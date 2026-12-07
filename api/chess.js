@@ -73,6 +73,18 @@ export function cleanRoomCode(raw) {
         .trim();
 }
 
+export function sanitizeChessAvatar(raw) {
+    if (typeof raw !== 'string') return '/img/pfp.png';
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.length > 512) return '/img/pfp.png';
+    if (/^\/(?!\/)/.test(trimmed)) return trimmed;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed;
+    } catch {}
+    return '/img/pfp.png';
+}
+
 function ensureSpectatorList(room) {
     if (!room || !room.spectators) return [];
     if (room.spectators instanceof Set) return Array.from(room.spectators);
@@ -360,7 +372,7 @@ export function processOnlineAction(action, body) {
             memberId: body.memberId || client?.memberId || clientId,
             username: (body.username || client?.username || 'BSMS_Member').trim(),
             elo: typeof body.elo === 'number' ? Math.max(0, body.elo) : (client?.elo ?? 0),
-            avatar: body.avatar || client?.avatar || '/img/pfp.png',
+            avatar: body.avatar ? sanitizeChessAvatar(body.avatar) : (client?.avatar || '/img/pfp.png'),
             wins: typeof body.wins === 'number' ? body.wins : (client?.wins ?? 0),
             draws: typeof body.draws === 'number' ? body.draws : (client?.draws ?? 0),
             losses: typeof body.losses === 'number' ? body.losses : (client?.losses ?? 0),
@@ -680,7 +692,12 @@ export function processOnlineAction(action, body) {
     } else if (action === 'game:end') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.status !== 'finished') {
+        const isParticipant = room && (
+            room.whitePlayer?.clientId === clientId ||
+            room.blackPlayer?.clientId === clientId ||
+            (room.isBotMatch && room.humanClientId === clientId)
+        );
+        if (room && room.status !== 'finished' && isParticipant) {
             room.status = 'finished';
             room.reason = body.reason || 'resigned';
             room.winner = body.winner;
@@ -832,7 +849,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:move') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch && room.status === 'playing' && body.move) {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && room.status === 'playing' && isOwner && body.move) {
             if (!Array.isArray(room.moves)) room.moves = [];
             const moveIndex = typeof body.move.moveIndex === 'number' ? body.move.moveIndex : room.moves.length;
             if (moveIndex >= room.moves.length) {
@@ -859,7 +877,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:missile') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch && room.status === 'playing') {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && room.status === 'playing' && isOwner) {
             room.lastMissile = body.missileStrike || null;
             if (body.board) room.lastBoard = body.board;
             room.updatedAt = now;
@@ -876,7 +895,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:sandevistan') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch && room.status === 'playing') {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && room.status === 'playing' && isOwner) {
             room.lastSandevistan = body.sandevistanState || null;
             if (body.turn) room.turn = body.turn;
             room.updatedAt = now;
@@ -893,7 +913,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:golden') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch && room.status === 'playing') {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && room.status === 'playing' && isOwner) {
             room.lastGolden = body.goldenState || null;
             if (body.board) room.lastBoard = body.board;
             room.updatedAt = now;
@@ -909,7 +930,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:pirate') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch && room.status === 'playing') {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && room.status === 'playing' && isOwner) {
             room.lastPirate = body.pirateState || null;
             if (body.board) room.lastBoard = body.board;
             if (body.turn) room.turn = body.turn;
@@ -927,7 +949,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:nutella') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch && room.status === 'playing') {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && room.status === 'playing' && isOwner) {
             room.lastNutella = body.nutellaState || null;
             if (body.board) room.lastBoard = body.board;
             if (body.turn) room.turn = body.turn;
@@ -945,7 +968,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:timeskip') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch && room.status === 'playing') {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && room.status === 'playing' && isOwner) {
             room.lastTimeSkip = body.timeSkipState || null;
             if (body.board) room.lastBoard = body.board;
             if (body.turn) room.turn = body.turn;
@@ -967,7 +991,8 @@ export function processOnlineAction(action, body) {
     } else if (action === 'bot_match:end') {
         const roomId = cleanRoomCode(body.roomId || client.roomId);
         const room = chessOnlineState.rooms.get(roomId);
-        if (room && room.isBotMatch) {
+        const isOwner = room && (room.humanClientId === clientId || room.whitePlayer?.clientId === clientId);
+        if (room && room.isBotMatch && isOwner) {
             room.status = 'finished';
             room.reason = body.reason || 'ended';
             room.winner = body.winner || 'draw';

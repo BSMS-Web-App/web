@@ -8,15 +8,20 @@ import { db } from './db.js';
 import { handleApiCors } from '../lib/api-cors.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
 
+function validId(value, maxLen = 128) {
+    return typeof value === 'string' && value.length >= 1 && value.length <= maxLen && /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
 export async function getUserBySession(sessionId, uidHint) {
-    if (!db || !sessionId) return null;
+    if (!db || !validId(sessionId, 256)) return null;
 
     try {
         if (uidHint) {
+            if (!validId(uidHint)) return null;
             const snap = await db.ref('/accounts/' + uidHint).once('value');
             const account = snap.val();
             if (!account || account.account_status === 'deleted') return null;
-            if ((account.sessions && account.sessions[sessionId]) || account.creator_session_id === sessionId) {
+            if (account.sessions && Object.prototype.hasOwnProperty.call(account.sessions, sessionId)) {
                 return { uid: uidHint, account };
             }
             return null;
@@ -25,10 +30,8 @@ export async function getUserBySession(sessionId, uidHint) {
         const snap = await db.ref('/accounts').once('value');
         const accounts = snap.val() || {};
         for (const [uid, account] of Object.entries(accounts)) {
-            if (account.account_status !== 'deleted' && (
-                (account.sessions && account.sessions[sessionId]) ||
-                account.creator_session_id === sessionId
-            )) {
+            if (account && account.account_status !== 'deleted' &&
+                account.sessions && Object.prototype.hasOwnProperty.call(account.sessions, sessionId)) {
                 return { uid, account };
             }
         }
@@ -82,9 +85,9 @@ export default async function handler(req, res) {
     if (!handleApiCors(req, res)) return;
     if (!db) return res.status(503).json({ error: 'Database unavailable.' });
 
-    const sessionId = String(req.headers['x-session-id'] || req.query.sessionId || req.headers['x-device-id'] || '').trim();
+    const sessionId = String(req.headers['x-session-id'] || req.query.sessionId || '').trim();
     const uidHint = String(req.headers['x-uid'] || req.query.uid || '').trim();
-    if (!sessionId) return res.status(401).json({ error: 'Unauthorized. A valid account session is required.' });
+    if (!validId(sessionId, 256)) return res.status(401).json({ error: 'Unauthorized. A valid account session is required.' });
 
     const user = await getUserBySession(sessionId, uidHint);
     if (!user) return res.status(401).json({ error: 'Unauthorized session.' });

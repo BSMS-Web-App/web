@@ -9,16 +9,47 @@ import { handleApiCors } from '../lib/api-cors.js';
 import crypto from 'crypto';
 import { hashPassword } from './passwords.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
-import { mediaUrl } from '../lib/media-url.js';
+import { mediaUrl, safeMediaStringUrl } from '../lib/media-url.js';
+
+function validId(value, maxLen = 128) {
+    return typeof value === 'string' && value.length >= 1 && value.length <= maxLen && /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
+function validDbPath(p) {
+    if (typeof p !== 'string' || !p.trim() || p === '/') return false;
+    const parts = p.split('/').filter(Boolean);
+    if (parts.length === 0) return false;
+    return !parts.some((part) => part === '.' || part === '..' || part.includes('\0') || part === '__proto__' || part === 'prototype' || part === 'constructor');
+}
+
+function sanitizeAccountForAdmin(account) {
+    const copy = { ...account };
+    const hasPassword = Boolean(copy.password);
+    delete copy.password;
+    delete copy.creator_session_id;
+    copy.hasPassword = hasPassword;
+    if (copy.avatar && typeof copy.avatar === 'object' && copy.avatar.type === 'media' && /^[a-f0-9]{64}$/.test(copy.avatar.mediaId || '')) {
+        copy.avatar = mediaUrl(copy.avatar);
+    } else if (typeof copy.avatar === 'string') {
+        copy.avatar = mediaUrl(copy.avatar) || '';
+    }
+    return copy;
+}
+
+async function revokeAllSessionsForUser(uid, account) {
+    const sids = Object.keys(account?.sessions || {});
+    await db.ref(`/accounts/${uid}/sessions`).remove().catch(() => {});
+    await Promise.all(sids.map((sid) => db.ref(`/session_index/${sid}`).remove().catch(() => {})));
+}
 
 // Verify session belongs to an owner, admin or moderator
 async function verifyStaff(sessionId) {
-    if (!sessionId || !db) return null;
+    if (!validId(sessionId, 256) || !db) return null;
     const snap = await db.ref('/accounts').once('value');
     const accounts = snap.val() || {};
-    
+
     for (const [uid, acc] of Object.entries(accounts)) {
-        if (acc.sessions && acc.sessions[sessionId]) {
+        if (acc && acc.account_status !== 'deleted' && acc.sessions && acc.sessions[sessionId]) {
             if ((acc.role === 'owner' || acc.role === 'admin' || acc.role === 'mod') && acc.account_status !== 'banned') {
                 return { uid, account: acc };
             }
@@ -37,9 +68,9 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: "Database failed to initialize." });
     }
 
-    const sessionId = req.headers['x-session-id'];
+    const sessionId = String(req.headers['x-session-id'] || '').trim();
     const staffUser = await verifyStaff(sessionId);
-    
+
     if (!staffUser) {
         return res.status(403).json({ error: 'Unauthorized: Staff privileges required.' });
     }
@@ -50,7 +81,12 @@ export default async function handler(req, res) {
     const callerRole = staffUser.account.role;
     const isOwner = callerRole === 'owner';
     const isMod = callerRole === 'mod';
-    const payload = req.body || {};
+    const payload = typeof req.body === 'string' ? (() => {
+        try { return JSON.parse(req.body || '{}'); } catch { return {}; }
+    })() : (req.body || {});
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        return res.status(400).json({ error: 'Invalid request payload.' });
+    }
     const action = req.query.action || payload.action;
 
     // Enforce Moderator read-only restriction
@@ -91,7 +127,6 @@ export default async function handler(req, res) {
                 await reportRef.remove();
                 return res.status(200).json({ success: true });
             }
-
 
             case 'getSupportConversations': {
                 const supportSnap = await db.ref('/support_conversations').once('value');
@@ -160,11 +195,11 @@ export default async function handler(req, res) {
                     db.ref('/accounts').once('value'),
                     db.ref('/banned_devices').once('value')
                 ]);
-                const accounts = accountsSnap.val() || {};
-                for (const account of Object.values(accounts)) {
-                    if (account.avatar && typeof account.avatar === 'object' && account.avatar.type === 'media' && /^[a-f0-9]{64}$/.test(account.avatar.mediaId || '')) {
-                        account.avatar = mediaUrl(account.avatar);
-                    }
+                const rawAccounts = accountsSnap.val() || {};
+                const accounts = {};
+                for (const [uid, account] of Object.entries(rawAccounts)) {
+                    if (!account || typeof account !== 'object') continue;
+                    accounts[uid] = sanitizeAccountForAdmin(account);
                 }
                 return res.status(200).json({
                     accounts,
@@ -175,22 +210,28 @@ export default async function handler(req, res) {
             }
 
             case 'bulkBan': {
-                // Strictly owner only: only owners can bulk ban people
                 if (!isOwner) {
                     return res.status(403).json({ error: 'Forbidden: Only the server owner can perform bulk bans.' });
                 }
                 const { targetUids = [], reason = 'Bulk banned by administration.', ban_expires = null } = payload;
+                if (!Array.isArray(targetUids) || targetUids.length > 500) {
+                    return res.status(400).json({ error: 'Invalid target user list.' });
+                }
+                const cleanReason = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : 'Bulk banned by administration.';
+                const cleanExpires = (typeof ban_expires === 'number' && Number.isFinite(ban_expires) && ban_expires > 0) ? ban_expires : null;
                 let bannedCount = 0;
                 for (const tUid of targetUids) {
+                    if (!validId(tUid) || tUid === staffUser.uid) continue;
                     const tSnap = await db.ref(`/accounts/${tUid}`).once('value');
-                    const tAcc = tSnap.val() || {};
-                    if (tUid === staffUser.uid) continue;
+                    const tAcc = tSnap.val();
+                    if (!tAcc || tAcc.role === 'owner' || tAcc.account_status === 'deleted') continue;
 
                     await db.ref(`/accounts/${tUid}`).update({
                         account_status: 'banned',
-                        ban_reason: reason,
-                        ban_expires: ban_expires
+                        ban_reason: cleanReason,
+                        ban_expires: cleanExpires
                     });
+                    await revokeAllSessionsForUser(tUid, tAcc);
                     bannedCount++;
                 }
                 return res.status(200).json({ success: true, bannedCount });
@@ -198,101 +239,179 @@ export default async function handler(req, res) {
 
             case 'updateUser': {
                 const { targetUid, updates, newPassword } = payload;
-                if (!targetUid || !updates) return res.status(400).json({ error: 'Missing targetUid or updates.' });
+                if (!validId(targetUid) || !updates || typeof updates !== 'object' || Array.isArray(updates)) {
+                    return res.status(400).json({ error: 'Missing or invalid targetUid or updates.' });
+                }
 
                 const targetSnap = await db.ref(`/accounts/${targetUid}`).once('value');
-                const targetAcc = targetSnap.val() || {};
+                const targetAcc = targetSnap.val();
+                if (!targetAcc) return res.status(404).json({ error: 'Target user not found.' });
 
-                // Target is owner - only the owner can modify themselves, admins cannot touch the owner
                 if (targetAcc.role === 'owner' && !isOwner) {
                     return res.status(403).json({ error: 'Admins cannot modify the server owner.' });
                 }
 
-                // If caller is admin (not owner):
                 if (!isOwner) {
-                    // Cannot promote anyone to owner
                     if (updates.role === 'owner') {
                         return res.status(403).json({ error: 'Only the server owner can transfer ownership.' });
                     }
-                    // Only owners can make other people admin! Admins cannot make other people admin
                     if (updates.role === 'admin' && targetAcc.role !== 'admin') {
                         return res.status(403).json({ error: 'Forbidden: Only the server owner can promote users to Administrator.' });
                     }
-                    // Admins cannot ban other admins
                     if (targetAcc.role === 'admin' && targetUid !== staffUser.uid) {
-                        if (updates.account_status === 'banned') {
-                            return res.status(403).json({ error: 'Admins cannot ban other administrators.' });
+                        if (updates.account_status === 'banned' || updates.account_status === 'deleted') {
+                            return res.status(403).json({ error: 'Admins cannot ban or delete other administrators.' });
                         }
-                        if (updates.role && updates.role !== 'admin') {
+                        if (updates.role !== undefined && updates.role !== 'admin') {
                             return res.status(403).json({ error: 'Admins cannot demote other administrators.' });
                         }
                     }
                 }
 
-                // Strict single-owner enforcement: if someone is set to owner, demote existing owner to admin
-                if (updates.role === 'owner' && targetAcc.role !== 'owner') {
+                const finalUpdates = {};
+                if (updates.username !== undefined) {
+                    if (typeof updates.username !== 'string' || !/^[a-zA-Z0-9_.-]{3,20}$/.test(updates.username.trim())) {
+                        return res.status(400).json({ error: 'Invalid username format.' });
+                    }
+                    finalUpdates.username = updates.username.trim();
+                }
+                if (updates.displayName !== undefined) {
+                    if (typeof updates.displayName !== 'string' || updates.displayName.length > 40) {
+                        return res.status(400).json({ error: 'Invalid display name.' });
+                    }
+                    finalUpdates.displayName = updates.displayName.trim();
+                }
+                if (updates.email !== undefined) {
+                    if (typeof updates.email !== 'string' || updates.email.length > 254) {
+                        return res.status(400).json({ error: 'Invalid email.' });
+                    }
+                    finalUpdates.email = updates.email.trim();
+                }
+                if (updates.bio !== undefined) {
+                    if (typeof updates.bio !== 'string' || updates.bio.length > 500) {
+                        return res.status(400).json({ error: 'Invalid bio.' });
+                    }
+                    finalUpdates.bio = updates.bio;
+                }
+                if (updates.avatar !== undefined) {
+                    if (!updates.avatar) {
+                        finalUpdates.avatar = '';
+                    } else if (typeof updates.avatar === 'string') {
+                        const safe = safeMediaStringUrl(updates.avatar);
+                        if (!safe || safe.length > 512) return res.status(400).json({ error: 'Invalid avatar URL.' });
+                        finalUpdates.avatar = safe;
+                    } else if (typeof updates.avatar === 'object' && updates.avatar.type === 'media' && /^[a-f0-9]{64}$/.test(updates.avatar.mediaId || '')) {
+                        finalUpdates.avatar = {
+                            type: 'media',
+                            mediaId: updates.avatar.mediaId,
+                            mimeType: String(updates.avatar.mimeType || 'image/png')
+                        };
+                    } else {
+                        return res.status(400).json({ error: 'Invalid avatar format.' });
+                    }
+                }
+                if (updates.role !== undefined) {
+                    const allowedRoles = new Set(['user', 'mod', 'admin', 'owner', '', null]);
+                    if (!allowedRoles.has(updates.role)) return res.status(400).json({ error: 'Invalid role.' });
+                    finalUpdates.role = updates.role || 'user';
+                }
+                if (updates.verified !== undefined) finalUpdates.verified = Boolean(updates.verified);
+                if (updates.isDeveloper !== undefined) finalUpdates.isDeveloper = Boolean(updates.isDeveloper);
+                if (updates.account_status !== undefined) {
+                    if (!['active', 'banned', 'deleted'].includes(updates.account_status)) {
+                        return res.status(400).json({ error: 'Invalid account status.' });
+                    }
+                    finalUpdates.account_status = updates.account_status;
+                }
+                if (updates.ban_reason !== undefined) {
+                    finalUpdates.ban_reason = typeof updates.ban_reason === 'string' ? updates.ban_reason.slice(0, 500) : null;
+                }
+                if (updates.ban_expires !== undefined) {
+                    finalUpdates.ban_expires = (typeof updates.ban_expires === 'number' && Number.isFinite(updates.ban_expires)) ? updates.ban_expires : null;
+                }
+
+                if (finalUpdates.role === 'owner' && targetAcc.role !== 'owner') {
                     const allSnap = await db.ref('/accounts').once('value');
                     const allAccounts = allSnap.val() || {};
                     for (const [accId, acc] of Object.entries(allAccounts)) {
-                        if (acc.role === 'owner' && accId !== targetUid) {
+                        if (acc && acc.role === 'owner' && accId !== targetUid) {
                             await db.ref(`/accounts/${accId}/role`).set('admin');
                         }
                     }
                 }
 
-                const finalUpdates = { ...updates };
-                
-                // If admin typed a new password, store a modern scrypt hash.
-                if (newPassword && newPassword.trim() !== '') {
+                if (newPassword !== undefined && newPassword !== null && String(newPassword).trim() !== '') {
+                    if (typeof newPassword !== 'string' || newPassword.trim().length < 6 || newPassword.trim().length > 256) {
+                        return res.status(400).json({ error: 'New password must be between 6 and 256 characters.' });
+                    }
                     finalUpdates.password = await hashPassword(newPassword.trim());
                 }
 
                 await db.ref(`/accounts/${targetUid}`).update(finalUpdates);
+
+                if (finalUpdates.account_status === 'banned' || finalUpdates.account_status === 'deleted' || finalUpdates.password) {
+                    await revokeAllSessionsForUser(targetUid, targetAcc);
+                }
+
                 return res.status(200).json({ success: true });
             }
 
             case 'revokeSession': {
                 const { targetUid, targetSessionId } = payload;
-                if (!targetUid || !targetSessionId) return res.status(400).json({ error: 'Missing session parameters.' });
+                if (!validId(targetUid) || !validId(targetSessionId, 256)) {
+                    return res.status(400).json({ error: 'Invalid session parameters.' });
+                }
+                const targetSnap = await db.ref(`/accounts/${targetUid}`).once('value');
+                const targetAcc = targetSnap.val();
+                if (!targetAcc) return res.status(404).json({ error: 'Target user not found.' });
+                if (targetAcc.role === 'owner' && !isOwner) {
+                    return res.status(403).json({ error: 'Admins cannot revoke server owner sessions.' });
+                }
                 await db.ref(`/accounts/${targetUid}/sessions/${targetSessionId}`).remove();
+                await db.ref(`/session_index/${targetSessionId}`).remove();
                 return res.status(200).json({ success: true });
             }
 
             case 'banDevice': {
                 const { deviceId, reason, ban_expires } = payload;
-                if (!deviceId) return res.status(400).json({ error: 'Missing deviceId.' });
-                
-                // Matches evaluateAndClearBans in auth.js
+                if (!validId(deviceId, 256)) return res.status(400).json({ error: 'Missing or invalid deviceId.' });
+
                 await db.ref(`/banned_devices/${deviceId}`).set({
-                    reason: reason || 'This device has been permanently banned from the ecosystem.',
-                    ban_expires: ban_expires || null
+                    reason: typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 500) : 'This device has been permanently banned from the ecosystem.',
+                    ban_expires: (typeof ban_expires === 'number' && Number.isFinite(ban_expires)) ? ban_expires : null
                 });
                 return res.status(200).json({ success: true });
             }
 
             case 'unbanDevice': {
                 const { deviceId } = payload;
-                if (!deviceId) return res.status(400).json({ error: 'Missing deviceId.' });
+                if (!validId(deviceId, 256)) return res.status(400).json({ error: 'Missing or invalid deviceId.' });
                 await db.ref(`/banned_devices/${deviceId}`).remove();
                 return res.status(200).json({ success: true });
             }
 
             case 'getDB': {
-                // Strictly owner only! Admins cannot access raw db inspector
                 if (!isOwner) {
                     return res.status(403).json({ error: 'Forbidden: Only the Owner can access the raw database inspector.' });
                 }
                 const snap = await db.ref('/').once('value');
-                return res.status(200).json(snap.val() || {});
+                const rawDb = snap.val() || {};
+                if (rawDb.accounts && typeof rawDb.accounts === 'object') {
+                    const sanitizedAccounts = {};
+                    for (const [uid, acc] of Object.entries(rawDb.accounts)) {
+                        sanitizedAccounts[uid] = acc && typeof acc === 'object' ? sanitizeAccountForAdmin(acc) : acc;
+                    }
+                    rawDb.accounts = sanitizedAccounts;
+                }
+                return res.status(200).json(rawDb);
             }
 
             case 'updateDBNode': {
-                // Strictly owner only! Admins cannot modify raw db
                 if (!isOwner) {
                     return res.status(403).json({ error: 'Forbidden: Only the Owner can modify the raw database.' });
                 }
                 const { path, value } = payload;
-                if (!path || path === '/') return res.status(400).json({ error: "Invalid database path." });
+                if (!validDbPath(path)) return res.status(400).json({ error: "Invalid database path." });
                 await db.ref(path).set(value);
                 return res.status(200).json({ success: true });
             }
