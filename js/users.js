@@ -92,9 +92,10 @@ const DirectoryApp = {
 
     buildAvatarHTML: function(u, eager = false) {
         const initial = ((u.displayName || u.username || '?').charAt(0)).toUpperCase();
-        if (!u.avatar) return this.escapeHTML(initial);
+        const safeAv = this.safeUrl(u.avatar);
+        if (!safeAv) return this.escapeHTML(initial);
         const loadingAttrs = eager ? 'loading="eager" decoding="async" fetchpriority="high"' : 'loading="lazy" decoding="async"';
-        return `<img src="${this.escapeHTML(u.avatar)}" alt="${this.escapeHTML(u.displayName || u.username)}" ${loadingAttrs} data-initial="${this.escapeHTML(initial)}" onerror="const p=this.parentElement;if(p){p.textContent=this.dataset.initial||'?';}">`;
+        return `<img src="${this.escapeHTML(safeAv)}" alt="${this.escapeHTML(u.displayName || u.username)}" ${loadingAttrs} data-initial="${this.escapeHTML(initial)}" onerror="const p=this.parentElement;if(p){p.textContent=this.dataset.initial||'?';}">`;
     },
 
     renderCurrentSession: function() {
@@ -105,14 +106,26 @@ const DirectoryApp = {
                 const pfpEl = document.getElementById('headerAvatar');
                 if (pfpEl) {
                     const initial = ((sess.displayName || sess.username || '?').charAt(0)).toUpperCase();
-                    if (sess.avatar) {
-                        pfpEl.innerHTML = `<img src="${this.escapeHTML(sess.avatar)}" style="width:100%;height:100%;object-fit:cover;" data-initial="${this.escapeHTML(initial)}" onerror="const p=this.parentElement;if(p){p.className='fallback-initial';p.textContent=this.dataset.initial||'?';}">`;
+                    const safeAv = this.safeUrl(sess.avatar || sess.pfp);
+                    if (safeAv) {
+                        const img = document.createElement('img');
+                        img.src = safeAv;
+                        img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+                        img.alt = '';
+                        img.onerror = function() {
+                            const p = this.parentElement;
+                            if (p) {
+                                p.className = 'fallback-initial';
+                                p.textContent = initial;
+                            }
+                        };
+                        pfpEl.replaceChildren(img);
                         pfpEl.className = '';
                     } else {
                         pfpEl.innerText = initial;
                         pfpEl.className = 'fallback-initial';
                     }
-                    const sessColor = (sess.nameColor || sess.chatColor || '').trim();
+                    const sessColor = this.safeCssColor(sess.nameColor || sess.chatColor);
                     if (sessColor) {
                         pfpEl.style.borderColor = sessColor;
                         pfpEl.style.boxShadow = `0 0 10px ${sessColor}44`;
@@ -140,7 +153,7 @@ const DirectoryApp = {
                 const myIdx = this.users.findIndex(u => u.uid === this.myUid);
                 if (myIdx > -1) {
                     this.currentUserObj = this.users.splice(myIdx, 1)[0];
-                    const myColor = (this.currentUserObj.nameColor || this.currentUserObj.chatColor || '').trim();
+                    const myColor = this.safeCssColor(this.currentUserObj.nameColor || this.currentUserObj.chatColor);
                     if (myColor) {
                         const pfpEl = document.getElementById('headerAvatar');
                         if (pfpEl) {
@@ -269,7 +282,7 @@ const DirectoryApp = {
         const badgesHtml = this.getBadgesHTML(u);
         const wideClass = isWide ? 'wide' : '';
         const tagLine = isWide ? `<span style="font-size:0.9rem; color:var(--accent); font-weight:bold; margin-bottom:4px; display:block;">Your Profile</span>` : '';
-        const nameColor = (u.nameColor || u.chatColor || '').trim();
+        const nameColor = this.safeCssColor(u.nameColor || u.chatColor);
         const nameColorStyle = nameColor ? `style="color:${this.escapeHTML(nameColor)} !important; font-weight:bold;"` : '';
         const avBorderStyle = nameColor ? `style="border-color:${this.escapeHTML(nameColor)}; box-shadow:0 0 10px ${this.escapeHTML(nameColor)}33;"` : '';
         const colorDot = nameColor ? `<span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${this.escapeHTML(nameColor)}; box-shadow:0 0 6px ${this.escapeHTML(nameColor)}; flex-shrink:0;" title="Color: ${this.escapeHTML(nameColor)}"></span>` : '';
@@ -397,7 +410,7 @@ const DirectoryApp = {
 
         const isMe = this.myUid && this.myUid === u.uid;
         
-        const pvColor = (u.nameColor || u.chatColor || '').trim();
+        const pvColor = this.safeCssColor(u.nameColor || u.chatColor);
         const pvColorStyle = pvColor ? `style="color:${this.escapeHTML(pvColor)} !important; font-weight:bold;"` : '';
         const pvColorBadge = pvColor ? `<span style="display:inline-flex; align-items:center; gap:5px; background:${this.escapeHTML(pvColor)}1a; color:${this.escapeHTML(pvColor)}; border:1px solid ${this.escapeHTML(pvColor)}55; padding:2px 8px; border-radius:6px; font-size:0.75rem; font-weight:bold; font-family:var(--font-mono); vertical-align:middle; text-transform:uppercase;"><span style="width:7px; height:7px; border-radius:50%; background:${this.escapeHTML(pvColor)};"></span>${this.escapeHTML(pvColor)}</span>` : '';
 
@@ -435,11 +448,12 @@ const DirectoryApp = {
             const followText = u.isFollowing ? 'Unfollow' : 'Follow';
             const followIcon = u.isFollowing ? 'ico-user-check' : 'ico-user-plus';
             const followBtnCls = u.isFollowing ? 'btn sec' : 'btn primary';
+            const uidAttr = this.escapeHTML(u.uid);
             actionsDiv.innerHTML = `
-                <button class="${followBtnCls}" id="pvFollowBtn" onclick="DirectoryApp.toggleFollow('${u.uid}')" style="flex:1;">
+                <button class="${followBtnCls}" id="pvFollowBtn" data-uid="${uidAttr}" onclick="DirectoryApp.toggleFollow(this.dataset.uid)" style="flex:1;">
                     <svg class="ic" style="width:18px;height:18px;"><use href="#${followIcon}"></use></svg> ${followText}
                 </button>
-                <button class="btn sec" onclick="DirectoryApp.startDM('${u.uid}')" style="flex:1;">
+                <button class="btn sec" data-uid="${uidAttr}" onclick="DirectoryApp.startDM(this.dataset.uid)" style="flex:1;">
                     <svg class="ic" style="width:18px;height:18px;"><use href="#ico-msg"></use></svg> Message
                 </button>
             `;
@@ -497,7 +511,7 @@ const DirectoryApp = {
             if (!u) return;
 
             const avatarHtml = this.buildAvatarHTML(u, false);
-            const uColor = (u.nameColor || u.chatColor || '').trim();
+            const uColor = this.safeCssColor(u.nameColor || u.chatColor);
             const uColorStyle = uColor ? `style="color:${this.escapeHTML(uColor)} !important; font-weight:bold;"` : 'style="color:var(--fg); font-weight:bold;"';
             const uAvStyle = uColor ? `style="border-color:${this.escapeHTML(uColor)};"` : '';
             const uDot = uColor ? `<span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${this.escapeHTML(uColor)}; box-shadow:0 0 4px ${this.escapeHTML(uColor)}; flex-shrink:0;"></span>` : '';
@@ -610,6 +624,24 @@ const DirectoryApp = {
             }
         } catch(e) {}
         location.href = `/chat#user/${encodeURIComponent(targetUid)}`;
+    },
+
+    safeUrl: function(raw) {
+        if (typeof raw !== 'string') return '';
+        const trimmed = raw.trim();
+        if (!trimmed || /[\x00-\x1f\x7f]/.test(trimmed)) return '';
+        if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+        try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.href;
+        } catch (e) {}
+        return '';
+    },
+
+    safeCssColor: function(raw) {
+        if (typeof raw !== 'string') return '';
+        const trimmed = raw.trim();
+        return /^#[0-9a-f]{3,8}$/i.test(trimmed) || /^[a-z]{1,20}$/i.test(trimmed) ? trimmed : '';
     },
 
     escapeHTML: function(str) {

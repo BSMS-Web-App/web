@@ -5,27 +5,56 @@
  */
 
 // Offline Handling
-window.addEventListener('offline', () => document.getElementById('offlineBanner').classList.add('show'));
-window.addEventListener('online', () => document.getElementById('offlineBanner').classList.remove('show'));
-if (!navigator.onLine) document.getElementById('offlineBanner').classList.add('show');
+const offlineBanner = document.getElementById('offlineBanner');
+window.addEventListener('offline', () => offlineBanner?.classList.add('show'));
+window.addEventListener('online', () => offlineBanner?.classList.remove('show'));
+if (!navigator.onLine) offlineBanner?.classList.add('show');
 
-// Session Creation / Auth sync exactly preserving functionality
-if (!localStorage.getItem('session_id')) {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let sid = '';
-    for (let i = 0; i < 10; i++) sid += chars.charAt(Math.floor(Math.random() * chars.length));
-    localStorage.setItem('session_id', sid);
-}
-
+// Session Creation / Auth sync preserving active auth sessionId
 const SESSION_KEY = 'bsms_auth_session';
 let authSession = null;
 let isGuest = true;
 
+try {
+    const authRaw = JSON.parse(localStorage.getItem(SESSION_KEY) || localStorage.getItem('bsms_session') || 'null');
+    if (authRaw && authRaw.loggedIn && authRaw.sessionId) {
+        if (localStorage.getItem('session_id') !== authRaw.sessionId) {
+            localStorage.setItem('session_id', authRaw.sessionId);
+        }
+    }
+} catch (e) {}
+
+if (!localStorage.getItem('session_id')) {
+    const id = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+            const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    localStorage.setItem('session_id', id);
+}
+
 function syncAuthSession() {
-    const raw = localStorage.getItem(SESSION_KEY);
+    const raw = localStorage.getItem(SESSION_KEY) || localStorage.getItem('bsms_session');
     if (raw) {
-        authSession = JSON.parse(raw);
-        isGuest = !authSession.loggedIn;
+        try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+                authSession = parsed;
+                isGuest = !authSession.loggedIn;
+                if (parsed.loggedIn && parsed.sessionId && localStorage.getItem('session_id') !== parsed.sessionId) {
+                    localStorage.setItem('session_id', parsed.sessionId);
+                }
+            } else {
+                localStorage.removeItem(SESSION_KEY);
+                authSession = null;
+                isGuest = true;
+            }
+        } catch (e) {
+            localStorage.removeItem(SESSION_KEY);
+            authSession = null;
+            isGuest = true;
+        }
     } else {
         authSession = null;
         isGuest = true;
@@ -34,38 +63,76 @@ function syncAuthSession() {
 }
 
 window.addEventListener('storage', (e) => {
-    if (e.key === SESSION_KEY) syncAuthSession();
+    if (e.key === SESSION_KEY || e.key === 'bsms_session' || e.key === 'session_id') syncAuthSession();
 });
+window.addEventListener('bsms:auth-changed', syncAuthSession);
+
+function safeHomeAvatarUrl(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^\/(?!\/)/.test(trimmed)) return trimmed;
+    try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed;
+    } catch {}
+    return '';
+}
 
 function renderUserIcon() {
     const btn = document.getElementById('globalUserBtn');
-    if (isGuest) {
+    if (!btn) return;
+    if (isGuest || !authSession) {
         btn.innerHTML = `
           <svg viewBox="0 0 24 24">
             <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/>
           </svg>
         `;
     } else {
-        if (authSession.pfp) {
-            btn.innerHTML = `<img src="${authSession.pfp}" alt="Avatar">`;
+        btn.replaceChildren();
+        const fallbackLetter = (authSession.displayName || authSession.username || "?").charAt(0).toUpperCase();
+        const pfpUrl = safeHomeAvatarUrl(authSession.pfp || authSession.avatar || '');
+        if (pfpUrl) {
+            const img = document.createElement('img');
+            img.src = pfpUrl;
+            img.alt = 'Avatar';
+            img.referrerPolicy = 'no-referrer';
+            img.onerror = function() {
+                this.onerror = null;
+                this.remove();
+                btn.textContent = fallbackLetter;
+            };
+            btn.appendChild(img);
         } else {
-            btn.innerHTML = (authSession.displayName || authSession.username || "?").charAt(0).toUpperCase();
+            btn.textContent = fallbackLetter;
         }
     }
 }
 
 function handleUserIconClick() {
     if (isGuest) {
-        window.location.href = '/accounts#signup';
+        window.location.href = '/accounts#login';
     } else {
         document.getElementById('accPopupName').textContent = authSession.displayName || authSession.username;
         document.getElementById('accPopupUser').textContent = authSession.username;
         const ava = document.getElementById('accPopupAvatar');
-        
-        if (authSession.pfp) {
-            ava.innerHTML = `<img src="${authSession.pfp}" style="width:100%;height:100%;object-fit:cover;">`;
+        ava.replaceChildren();
+        const fallbackLetter = (authSession.displayName || authSession.username || '?').charAt(0).toUpperCase();
+        const pfpUrl = safeHomeAvatarUrl(authSession.pfp || authSession.avatar || '');
+        if (pfpUrl) {
+            const img = document.createElement('img');
+            img.src = pfpUrl;
+            img.alt = 'Avatar';
+            img.referrerPolicy = 'no-referrer';
+            img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+            img.onerror = function() {
+                this.onerror = null;
+                this.remove();
+                ava.textContent = fallbackLetter;
+            };
+            ava.appendChild(img);
         } else {
-            ava.innerHTML = (authSession.displayName || authSession.username).charAt(0).toUpperCase();
+            ava.textContent = fallbackLetter;
         }
         openPopup('accountPopup');
     }
@@ -91,27 +158,41 @@ if (window.location.hash) {
 
 syncAuthSession();
 
-// Dynamic Mouse Tracking for Pure CSS Parallax / 3D
+// Dynamic Mouse Tracking for Pure CSS Parallax / 3D (rAF throttled)
 if (window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    let mouseRaf = 0;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
     document.addEventListener('mousemove', (e) => {
-        const x = (e.clientX / window.innerWidth - 0.5) * 2;
-        const y = (e.clientY / window.innerHeight - 0.5) * 2;
-        document.documentElement.style.setProperty('--mouse-x', x.toFixed(3));
-        document.documentElement.style.setProperty('--mouse-y', y.toFixed(3));
-    });
+        lastMouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+        lastMouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+        if (!mouseRaf) {
+            mouseRaf = requestAnimationFrame(() => {
+                mouseRaf = 0;
+                document.documentElement.style.setProperty('--mouse-x', lastMouseX.toFixed(3));
+                document.documentElement.style.setProperty('--mouse-y', lastMouseY.toFixed(3));
+            });
+        }
+    }, { passive: true });
 }
 
 // Scroll Reveals Observer
-const observerOptions = { root: null, rootMargin: '0px', threshold: 0.15 };
-const revealObserver = new IntersectionObserver((entries, ob) => {
-    entries.forEach(entry => {
-        if(entry.isIntersecting) {
-            entry.target.classList.add('in-view');
-            ob.unobserve(entry.target); 
-        }
-    });
-}, observerOptions);
-document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+const revealEls = Array.from(document.querySelectorAll('.reveal'));
+const observerOptions = { root: null, rootMargin: '0px', threshold: 0.05 };
+if ('IntersectionObserver' in window) {
+    const revealObserver = new IntersectionObserver((entries, ob) => {
+        entries.forEach(entry => {
+            if (entry.isIntersecting) {
+                entry.target.classList.add('in-view');
+                ob.unobserve(entry.target);
+            }
+        });
+    }, observerOptions);
+    revealEls.forEach(el => revealObserver.observe(el));
+} else {
+    revealEls.forEach(el => el.classList.add('in-view'));
+}
+if (revealEls[0]) revealEls[0].classList.add('in-view');
 
 
 // --- COUNTDOWN DEMO INTERACTIVITY ---
@@ -142,11 +223,11 @@ function startDemoTimer() {
     
     // Initial display setup
     demoTimerText.innerText = `0:${demoTime.toString().padStart(2, '0')}`;
-    demoBar.style.width = '0%'; 
+    demoBar.style.transform = 'scaleX(0)'; 
     
-    // Transition the bar over 10 seconds smoothly
-    demoBar.style.transition = 'width 10s linear';
-    setTimeout(() => { demoBar.style.width = '100%'; }, 50);
+    // Transition the bar over 10 seconds smoothly using GPU transform
+    demoBar.style.transition = 'transform 10s linear';
+    setTimeout(() => { demoBar.style.transform = 'scaleX(1)'; }, 50);
 
     demoInterval = setInterval(() => {
         demoTime--;
@@ -163,7 +244,7 @@ function finishDemoTimer() {
     demoTimerText.innerText = "0:00";
     demoLabel.innerText = "School has ended.";
     demoBar.style.transition = 'none';
-    demoBar.style.width = '100%';
+    demoBar.style.transform = 'scaleX(1)';
     demoFinished = true;
     triggerDemoCelebration();
 }
@@ -311,8 +392,14 @@ async function fetchRecentAnnouncement() {
         if (timeEl) timeEl.innerText = formatRelativeTime(a.createdAt || a.timestamp);
 
         if (authorPfpEl) {
-            if (a.authorAvatar && a.authorAvatar.trim() !== '') {
-                authorPfpEl.innerHTML = `<img src="${escapeHTML(a.authorAvatar)}" alt="PFP" style="width:100%; height:100%; object-fit:cover;">`;
+            authorPfpEl.replaceChildren();
+            const safeAv = safeHomeAvatarUrl(a.authorAvatar || '');
+            if (safeAv) {
+                const img = document.createElement('img');
+                img.src = safeAv;
+                img.alt = 'PFP';
+                img.style.cssText = 'width:100%; height:100%; object-fit:cover;';
+                authorPfpEl.appendChild(img);
             } else {
                 authorPfpEl.innerText = ((a.authorDisplayName || a.authorUsername || 'A').charAt(0)).toUpperCase();
             }

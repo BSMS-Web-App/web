@@ -9,7 +9,7 @@
 
   const css = `
     @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
-    #lh-event-announcement{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:20px;background:rgba(8,15,12,.86);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);font-family:"Press Start 2P",ui-monospace,monospace;color:#fff4d8}
+    #lh-event-announcement{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;padding:20px;background:rgba(8,15,12,.92);font-family:"Press Start 2P",ui-monospace,monospace;color:#fff4d8}
     #lh-event-announcement[hidden]{display:none!important}
     #lh-event-announcement .lh-ann-card{display:block;position:relative;isolation:isolate;overflow:hidden;width:min(590px,100%);padding:clamp(22px,5vw,38px);background:#314b5d;border:5px solid #26334a;box-shadow:inset 0 0 0 4px #f3e6bf,7px 7px 0 #172a3a;text-align:center}
     #lh-event-announcement .lh-ann-art{height:clamp(120px,24vw,190px);margin:-8px -8px 26px;border:3px solid #26334a;box-shadow:inset 0 0 0 2px #f3e6bf;image-rendering:pixelated;position:relative;overflow:hidden;display:grid;place-items:center;background:radial-gradient(circle at 50% 16%,#3f6249 0,#1d3226 58%,#13211a 100%)}

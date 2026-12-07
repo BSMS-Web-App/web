@@ -712,7 +712,33 @@
         }
     }
 
+    function stopPolling() {
+        if (pollTimer) {
+            window.clearInterval(pollTimer);
+            pollTimer = null;
+        }
+        polling = false;
+    }
+
+    function hasAuthenticatedSession() {
+        try {
+            if (window.BSMSChatContext?.user?.uid && (localStorage.getItem('session_id') || '').trim()) {
+                return true;
+            }
+            const raw = localStorage.getItem('bsms_auth_session') || localStorage.getItem('bsms_session');
+            if (!raw) return false;
+            const parsed = JSON.parse(raw);
+            return Boolean(parsed && parsed.loggedIn && (parsed.uid || parsed.username) && (localStorage.getItem('session_id') || parsed.sessionId || '').trim());
+        } catch {
+            return false;
+        }
+    }
+
     async function initialize() {
+        if (!hasAuthenticatedSession()) {
+            stopPolling();
+            return;
+        }
         try {
             const config = await api('config');
             configured = Boolean(config.enabled);
@@ -721,10 +747,22 @@
             configured = false;
             configurationReason = 'api_unavailable';
         }
+        if (!hasAuthenticatedSession()) {
+            stopPolling();
+            return;
+        }
         if (el('voiceStartButton')) el('voiceStartButton').disabled = !configured;
         if (!pollTimer) {
             pollTimer = window.setInterval(poll, POLL_INTERVAL);
             poll();
+        }
+    }
+
+    function syncAuth(isAuthenticated) {
+        if (isAuthenticated) {
+            initialize();
+        } else {
+            stopPolling();
         }
     }
 
@@ -740,11 +778,14 @@
         enableAudio,
         leave,
         expand,
-        dismissBetaNotice
+        dismissBetaNotice,
+        syncAuth
     };
 
     window.addEventListener('load', () => {
         setupMiniCardDragging();
-        initialize();
+        if (window.BSMSChatContext?.user?.uid) {
+            initialize();
+        }
     }, { once: true });
 })();
