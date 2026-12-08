@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <link rel="icon" href="/img/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="./portal.css?v=5">
+<link rel="stylesheet" href="./portal.css?v=6">
 </head>
 <body>
 
@@ -69,54 +69,26 @@ SPDX-License-Identifier: AGPL-3.0-only
         </div>
       </div>
 
-      <h1>Sign in to deploy</h1>
-      <p class="auth-sub">Your branches, preview sites and rolling deployment allowance live behind this door.</p>
+      <h1>Continue with GitHub</h1>
+      <p class="auth-sub">One button. The portal signs you in with GitHub, then checks that your account can write to <b>BSMS-Web-App/web</b> before it shows a single branch.</p>
 
-      <form class="auth-form" id="loginForm" novalidate>
-        <label class="field">
-          <span class="field-label">Developer email</span>
-          <span class="field-input">
-            <svg class="oct" aria-hidden="true"><use href="#i-mail"></use></svg>
-            <input id="loginEmail" name="email" type="email" value="leo@bsms-web.com" autocomplete="username" spellcheck="false" placeholder="you@bsms-web.com">
-          </span>
-        </label>
+      <ul class="access-list">
+        <li><svg class="oct" aria-hidden="true"><use href="#i-shield"></use></svg><span>Write access to <b>BSMS-Web-App/web</b></span></li>
+        <li><svg class="oct" aria-hidden="true"><use href="#i-branch"></use></svg><span>Membership of the BSMS-Web-App organisation</span></li>
+        <li><svg class="oct" aria-hidden="true"><use href="#i-rocket"></use></svg><span>Your own rolling deployment allowance</span></li>
+      </ul>
 
-        <label class="field">
-          <span class="field-label">Password</span>
-          <span class="field-input">
-            <svg class="oct" aria-hidden="true"><use href="#i-lock"></use></svg>
-            <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Any 4+ characters">
-            <button class="field-reveal" id="togglePassword" type="button" aria-label="Show password" aria-pressed="false">
-              <svg class="oct" aria-hidden="true"><use href="#i-eye"></use></svg>
-            </button>
-          </span>
-        </label>
-
-        <div class="auth-row">
-          <label class="check"><input type="checkbox" id="rememberMe" checked><span>Keep me signed in</span></label>
-          <button class="linkish" id="forgotPassword" type="button">Forgot password?</button>
-        </div>
-
-        <p class="auth-error" id="loginError" role="alert" hidden></p>
-
-        <button class="btn-cinematic auth-submit" id="loginSubmit" type="submit">
-          Sign in <svg class="oct" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
-        </button>
-      </form>
-
-      <div class="auth-divider"><span>or</span></div>
-
-      <button class="btn-cinematic ghost auth-github" id="githubLogin" type="button">
+      <button class="btn-cinematic auth-github" id="githubLogin" type="button">
         <svg class="oct" aria-hidden="true"><use href="#i-github"></use></svg> Continue with GitHub
       </button>
 
       <p class="auth-note">
         <svg class="oct" aria-hidden="true"><use href="#i-shield"></use></svg>
-        <span>UI prototype — any email and password sign you in. Nothing leaves this page.</span>
+        <span>UI prototype — no OAuth app is contacted and no token is stored. The write-access check is simulated.</span>
       </p>
     </div>
 
-    <p class="auth-foot">Access is limited to members of the <b>BSMS-Web-App</b> organisation.</p>
+    <p class="auth-foot">Only members of <b>BSMS-Web-App</b> with write access can deploy.</p>
   </div>
 </div>
 
@@ -131,7 +103,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <a href="#limits">Limits</a>
   </nav>
 
-  <button class="portal-user" id="userButton" type="button" title="Leo Placencia · Developer" aria-label="Account menu for Leo Placencia">LP</button>
+  <button class="portal-user" id="userButton" type="button" title="Jellyfish Jelly · Developer" aria-label="Account menu for Jellyfish Jelly">JJ</button>
 
   <main id="main-wrapper">
 
@@ -235,6 +207,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <noscript><p class="noscript">This portal preview needs JavaScript to sign in and show deployments.</p></noscript>
 
-<script src="./portal.js?v=5"></script>
+<script src="./portal.js?v=6"></script>
 </body>
 </html>

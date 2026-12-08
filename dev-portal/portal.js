@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  *
  * Developer Portal prototype.
- * Everything here is local sample data: no Vercel request, no auth service and no branch is touched.
+ * Everything here is local sample data: no Vercel request, no OAuth app and no branch is touched.
  */
 (() => {
   "use strict";
@@ -19,7 +19,7 @@
   /* ------------------------------------------------------------------ state */
 
   const state = {
-    user: { name: "Leo Placencia", handle: "@leo", initials: "LP", email: "leo@bsms-web.com", method: "password" },
+    user: { name: "Jellyfish Jelly", login: "JellyfishJelly13", handle: "@JellyfishJelly13", initials: "JJ" },
     limits: { hourly: 3, daily: 10, weekly: 25 },
     usage: { hourly: 1, daily: 4, weekly: 12 },
     resets: { hourly: "Frees up 5:20 PM", daily: "Frees up 11:30 PM", weekly: "Frees up Mon 9:00 AM" },
@@ -50,11 +50,11 @@
       }
     ],
     deployments: [
-      { id: 8, status: "ready", branch: "dev1", sha: "8f31c2a", message: "Add account dashboard refinements", env: "Preview", created: "Today, 4:18 PM", duration: "42s", author: "Leo Placencia" },
+      { id: 8, status: "ready", branch: "dev1", sha: "8f31c2a", message: "Add account dashboard refinements", env: "Preview", created: "Today, 4:18 PM", duration: "42s", author: "Jellyfish Jelly" },
       { id: 7, status: "ready", branch: "dev2", sha: "3bd921e", message: "Update experimental UI components", env: "Preview", created: "Yesterday, 8:42 PM", duration: "38s", author: "Maya Rivera" },
-      { id: 6, status: "ready", branch: "dev8", sha: "f04a8bc", message: "Rebuild the developer portal layout", env: "Preview", created: "Yesterday, 3:05 PM", duration: "51s", author: "Leo Placencia" },
-      { id: 5, status: "failed", branch: "dev1", sha: "a42bc19", message: "Adjust navigation spacing", env: "Preview", created: "Nov 19, 2:11 PM", duration: "Failed", author: "Leo Placencia" },
-      { id: 4, status: "ready", branch: "dev8", sha: "e2b6f11", message: "Initial portal shell", env: "Preview", created: "Nov 18, 4:07 PM", duration: "48s", author: "Leo Placencia" },
+      { id: 6, status: "ready", branch: "dev8", sha: "f04a8bc", message: "Rebuild the developer portal layout", env: "Preview", created: "Yesterday, 3:05 PM", duration: "51s", author: "Jellyfish Jelly" },
+      { id: 5, status: "failed", branch: "dev1", sha: "a42bc19", message: "Adjust navigation spacing", env: "Preview", created: "Nov 19, 2:11 PM", duration: "Failed", author: "Jellyfish Jelly" },
+      { id: 4, status: "ready", branch: "dev8", sha: "e2b6f11", message: "Initial portal shell", env: "Preview", created: "Nov 18, 4:07 PM", duration: "48s", author: "Jellyfish Jelly" },
       { id: 3, status: "canceled", branch: "dev2", sha: "c91e3d0", message: "Polish game cards", env: "Preview", created: "Nov 18, 11:02 AM", duration: "12s", author: "Aiden Patel" },
       { id: 2, status: "ready", branch: "dev1", sha: "9c20da1", message: "Fix account panel overflow", env: "Preview", created: "Nov 17, 1:52 PM", duration: "44s", author: "Maya Rivera" },
       { id: 1, status: "ready", branch: "dev2", sha: "7a13cc8", message: "Add responsive game grid", env: "Preview", created: "Nov 16, 11:19 AM", duration: "39s", author: "Aiden Patel" }
@@ -81,6 +81,7 @@
 
   const branchByName = (name) => state.branches.find((b) => b.name === name);
   const branchDeployments = (name) => state.deployments.filter((d) => d.branch === name).length;
+  const commitUrl = (sha) => `https://github.com/BSMS-Web-App/web/commit/${encodeURIComponent(sha)}`;
 
   const successRate = () => {
     const finished = state.deployments.filter((d) => d.status === "ready" || d.status === "failed");
@@ -110,6 +111,7 @@
     $("#statBranches").textContent = String(state.branches.length).padStart(2, "0");
     $("#statWeekly").innerHTML = `${state.usage.weekly}<small>/${state.limits.weekly}</small>`;
     $("#statSuccess").innerHTML = `${successRate()}<small>%</small>`;
+    $("#userButton").textContent = state.user.initials;
   }
 
   function renderBranches() {
@@ -131,10 +133,9 @@
             ${pill("ready")}
           </div>
           <h3>${esc(b.name)}</h3>
-          <p class="branch-purpose">${esc(b.purpose)}</p>
-          <div class="branch-commit">
-            ${oct("commit")}<code>${esc(b.sha)}</code><span>${esc(b.message)}</span>
-          </div>
+          <a class="branch-commit" href="${commitUrl(b.sha)}" target="_blank" rel="noopener noreferrer" title="Open ${esc(b.sha)} on GitHub">
+            ${oct("commit")}<code>${esc(b.sha)}</code><span>${esc(b.message)}</span>${oct("external")}
+          </a>
           <dl class="branch-meta">
             <div><dt>Last deploy</dt><dd>${esc(b.last)}</dd></div>
             <div><dt>Preview site</dt><dd><a href="https://${esc(b.host)}" target="_blank" rel="noopener noreferrer">${esc(b.host)}</a></dd></div>
@@ -197,98 +198,114 @@
     renderLimits();
   }
 
-  /* ------------------------------------------------------------------ login */
+  /* ------------------------------------------------------------------ sign in with GitHub */
 
-  const loginForm = $("#loginForm");
-  const emailInput = $("#loginEmail");
-  const passwordInput = $("#loginPassword");
-  const submitButton = $("#loginSubmit");
-  const errorBox = $("#loginError");
+  const ACCESS_STEPS = [
+    { label: "Opening github.com/login", detail: "Authorising the BSMS Web Developer Portal" },
+    { label: "Reading your GitHub account", detail: "Signed in as JellyfishJelly13" },
+    { label: "Checking BSMS-Web-App/web", detail: "Reading repository permissions" },
+    { label: "Confirming write permission", detail: "Push access is required before any branch is shown" }
+  ];
 
-  function showError(message) {
-    errorBox.textContent = message;
-    errorBox.hidden = false;
+  function accessCheckBody(label, detail, percent) {
+    return `
+      <div class="deploy-status">
+        <span class="deploy-status-icon spin" id="accessIcon">${oct("github")}</span>
+        <div class="deploy-status-text">
+          <b id="accessLabel">${esc(label)}</b>
+          <small id="accessDetail">${esc(detail)}</small>
+        </div>
+        <span class="deploy-status-pct" id="accessPct">${percent}%</span>
+      </div>
+      <div class="deploy-progress"><div class="deploy-progress-fill" id="accessFill" style="width:${percent}%"></div></div>
+      <div class="access-steps">
+        ${ACCESS_STEPS.map((s, i) => `<div class="access-step" data-step="${i}"><i></i><span>${esc(s.label)}</span></div>`).join("")}
+      </div>`;
   }
 
-  function clearError() {
-    errorBox.textContent = "";
-    errorBox.hidden = true;
+  function startGitHubSignIn() {
+    let step = 0;
+    let percent = 6;
+
+    openModal({
+      eyebrow: "GITHUB AUTHORISATION",
+      title: "Checking repository access",
+      desc: "Signing you in with GitHub, then confirming you can write to BSMS-Web-App/web.",
+      icon: "github",
+      dismissible: false,
+      body: accessCheckBody("Contacting GitHub", "Starting the prototype OAuth handshake", percent),
+      actions: []
+    });
+
+    const advance = () => {
+      const fill = $("#accessFill");
+      if (!fill) return;
+
+      const info = ACCESS_STEPS[step];
+      step += 1;
+      percent = Math.round((step / ACCESS_STEPS.length) * 100);
+
+      $("#accessLabel").textContent = info.label;
+      $("#accessDetail").textContent = info.detail;
+      $("#accessPct").textContent = `${percent}%`;
+      fill.style.width = `${percent}%`;
+      $$(".access-step").forEach((node, index) => node.classList.toggle("done", index < step));
+
+      if (step < ACCESS_STEPS.length) window.setTimeout(advance, 620);
+      else window.setTimeout(showAccessGranted, 680);
+    };
+
+    window.setTimeout(advance, 420);
   }
 
-  function signedIn(email, method) {
-    const local = email.split("@")[0] || "developer";
-    state.user.email = email;
-    state.user.handle = `@${local}`;
-    state.user.method = method;
+  function showAccessGranted() {
+    openModal({
+      eyebrow: "ACCESS CONFIRMED",
+      title: "Write access confirmed",
+      desc: "GitHub reports push permission on BSMS-Web-App/web, so the portal can show your branches.",
+      icon: "check",
+      body: `
+        <div class="result">
+          <div class="result-mark">${oct("check-fill")}</div>
+          <h3>You can deploy</h3>
+          <p>Only developers with write access reach the branch list.</p>
+        </div>
+        <div class="modal-data">
+          <div><span>GitHub account</span><b>${esc(state.user.login)}</b></div>
+          <div><span>Organisation</span><b>BSMS-Web-App</b></div>
+          <div><span>Repository</span><b>BSMS-Web-App / web</b></div>
+          <div><span>Permission</span><b>Write · push allowed</b></div>
+          <div><span>Session</span><b>Prototype · not persisted</b></div>
+        </div>`,
+      actions: [{ label: "Enter the portal", primary: true, onClick: enterPortal }]
+    });
+  }
 
+  function enterPortal() {
+    closeModal();
     document.body.classList.add("authed");
     window.scrollTo(0, 0);
     renderAll();
-
-    const hint = method === "github" ? "Signed in with GitHub (sample session)." : "Sample session — nothing was sent anywhere.";
-    toast(`Signed in as ${state.user.name}`, hint);
+    toast("Signed in as Jellyfish Jelly", "Write access to BSMS-Web-App/web confirmed (sample).");
   }
 
-  function setBusy(button, busy, label) {
-    button.disabled = busy;
-    if (!button.dataset.idle) button.dataset.idle = button.innerHTML;
-    button.innerHTML = busy ? label : button.dataset.idle;
-  }
-
-  loginForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const email = emailInput.value.trim();
-    const password = passwordInput.value;
-
-    if (!email) return showError("Enter your developer email.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showError("That email address does not look right.");
-    if (password.length < 4) return showError("Your password must be at least 4 characters.");
-
-    clearError();
-    setBusy(submitButton, true, "Signing in…");
-    window.setTimeout(() => {
-      setBusy(submitButton, false);
-      passwordInput.value = "";
-      signedIn(email, "password");
-    }, 650);
-  });
-
-  $("#githubLogin").addEventListener("click", (event) => {
-    const button = event.currentTarget;
-    clearError();
-    setBusy(button, true, "Waiting for GitHub…");
-    window.setTimeout(() => {
-      setBusy(button, false);
-      emailInput.value = "leo@bsms-web.com";
-      signedIn("leo@bsms-web.com", "github");
-    }, 900);
-  });
-
-  $("#togglePassword").addEventListener("click", (event) => {
-    const button = event.currentTarget;
-    const showing = passwordInput.type === "text";
-    passwordInput.type = showing ? "password" : "text";
-    button.setAttribute("aria-pressed", String(!showing));
-    button.setAttribute("aria-label", showing ? "Show password" : "Hide password");
-    button.innerHTML = oct(showing ? "eye" : "eye-closed");
-    passwordInput.focus();
-  });
+  $("#githubLogin").addEventListener("click", startGitHubSignIn);
 
   $("#userButton").addEventListener("click", () => {
     openModal({
       eyebrow: "SIGNED IN",
       title: state.user.name,
-      desc: `${state.user.email} · ${state.user.handle}`,
+      desc: `${state.user.login} · ${state.user.handle}`,
       icon: "person",
       body: `
         <div class="modal-data">
           <div><span>Developer</span><b>${esc(state.user.name)}</b></div>
-          <div><span>Email</span><b>${esc(state.user.email)}</b></div>
+          <div><span>GitHub account</span><b>${esc(state.user.login)}</b></div>
           <div><span>Organisation</span><b>BSMS-Web-App</b></div>
-          <div><span>Role</span><b>Developer</b></div>
-          <div><span>Sign-in method</span><b>${state.user.method === "github" ? "GitHub" : "Email and password"}</b></div>
+          <div><span>Repository</span><b>BSMS-Web-App / web</b></div>
+          <div><span>Access</span><b>Write · push allowed</b></div>
         </div>
-        <p class="limit-note">Prototype session. Nothing is stored, and signing out only returns you to the sample sign-in screen.</p>`,
+        <p class="limit-note">Prototype session. Nothing is stored, and signing out only returns you to the GitHub button.</p>`,
       actions: [
         { label: "Close", onClick: closeModal },
         { label: `${oct("sign-out")} Sign out`, primary: true, onClick: signOut }
@@ -299,33 +316,9 @@
   function signOut() {
     closeModal();
     document.body.classList.remove("authed");
-    loginForm.reset();
-    emailInput.value = "leo@bsms-web.com";
-    passwordInput.value = "";
-    passwordInput.type = "password";
-    clearError();
-    setBusy(submitButton, false);
     window.scrollTo(0, 0);
     toast("Signed out", "Prototype session cleared.");
-    emailInput.focus({ preventScroll: true });
   }
-
-  $("#forgotPassword").addEventListener("click", () => {
-    openModal({
-      eyebrow: "ACCOUNT RECOVERY",
-      title: "Password help",
-      desc: "This prototype has no account service, so there is nothing to reset.",
-      icon: "key",
-      body: `
-        <div class="modal-data">
-          <div><span>Step 1</span><b>Ask a BSMS-Web-App organisation owner</b></div>
-          <div><span>Step 2</span><b>They send you a new sign-in link</b></div>
-          <div><span>Step 3</span><b>Sign in and change your password</b></div>
-        </div>
-        <p class="limit-note">On the prototype sign-in screen, any password of four characters or more works.</p>`,
-      actions: [{ label: "Got it", primary: true, onClick: closeModal }]
-    });
-  });
 
   /* ------------------------------------------------------------------ modal */
 
@@ -559,6 +552,15 @@
   /* ------------------------------------------------------------------ deploy flow */
 
   const STAGES = ["Validating", "Queued", "Building", "Deploying", "Ready"];
+  const STAGE_DETAIL = [
+    "Checking the branch assignment and commit",
+    "Waiting for a build runner",
+    "Compiling the site",
+    "Uploading the preview deployment",
+    "Deployment complete"
+  ];
+  const STAGE_PROGRESS = [12, 34, 62, 88, 100];
+  const STAGE_ICON = ["shield", "clock", "terminal", "rocket", "check"];
   let run = null;
 
   function stageTrack(current) {
@@ -566,6 +568,29 @@
       (stage, index) =>
         `<div class="stage-step ${index < current ? "done" : index === current ? "current" : ""}"><i></i><span>${stage}</span></div>`
     ).join("")}</div>`;
+  }
+
+  function progressBlock(stage) {
+    return `
+      <div class="deploy-status">
+        <span class="deploy-status-icon" id="deployIcon">${oct(STAGE_ICON[stage])}</span>
+        <div class="deploy-status-text">
+          <b id="deployLabel">${STAGES[stage]}</b>
+          <small id="deployDetail">${STAGE_DETAIL[stage]}</small>
+        </div>
+        <span class="deploy-status-pct" id="deployPct">${STAGE_PROGRESS[stage]}%</span>
+      </div>
+      <div class="deploy-progress"><div class="deploy-progress-fill" id="deployFill" style="width:${STAGE_PROGRESS[stage]}%"></div></div>`;
+  }
+
+  function setDeployProgress(stage) {
+    const label = $("#deployLabel");
+    if (!label) return;
+    label.textContent = STAGES[stage];
+    $("#deployDetail").textContent = STAGE_DETAIL[stage];
+    $("#deployPct").textContent = `${STAGE_PROGRESS[stage]}%`;
+    $("#deployFill").style.width = `${STAGE_PROGRESS[stage]}%`;
+    $("#deployIcon").innerHTML = oct(STAGE_ICON[stage]);
   }
 
   function reviewDeployment(branch) {
@@ -624,7 +649,7 @@
 
     openModal({
       eyebrow: "DEPLOYMENT IN PROGRESS",
-      title: `Building ${branch.name}`,
+      title: `Deploying ${branch.name}`,
       desc: "Walking through a sample build. This is a local simulation, not a Vercel run.",
       icon: "rocket",
       dismissible: false,
@@ -633,6 +658,7 @@
           <span class="icon-badge">${oct("branch")}</span>
           <div><small>DEPLOYING</small><b>${esc(branch.name)}</b><a href="https://${esc(branch.host)}" target="_blank" rel="noopener noreferrer">${esc(branch.host)}</a></div>
         </div>
+        <div id="deployProgress">${progressBlock(0)}</div>
         <div id="stageHost">${stageTrack(0)}</div>
         <div class="terminal-head">${oct("terminal")} Build output <span class="pill building">${oct("clock")}Simulated</span></div>
         <pre class="terminal" id="deployLog"></pre>`,
@@ -653,6 +679,7 @@
       run.stage = Math.min(run.stage + 1, STAGES.length - 1);
       const host = $("#stageHost");
       if (host) host.innerHTML = stageTrack(run.stage);
+      setDeployProgress(run.stage);
 
       if (run.stage === 1) pushLogs([`[git] Resolved commit ${branch.sha}`, "[queue] Waiting for a build runner"]);
       if (run.stage === 2) pushLogs(["[build] Installing dependencies", "[build] Running production build"]);
@@ -661,7 +688,7 @@
         pushLogs(["[complete] Preview deployment ready"]);
         window.clearInterval(run.timer);
         run.timer = null;
-        run.finishTimer = window.setTimeout(() => finishRun("ready"), 700);
+        run.finishTimer = window.setTimeout(() => finishRun("ready"), 800);
       }
     }, 1150);
   }
@@ -709,31 +736,35 @@
     if (!run) return;
     stopRunTimers();
     const { record, seconds } = recordRun(status);
+    const branch = branchByName(record.branch);
 
     if (status === "ready") {
       openModal({
-        eyebrow: "SIMULATION COMPLETE",
-        title: "Deployment ready",
-        desc: "The sample build finished. No website was deployed.",
+        eyebrow: "DEPLOYMENT COMPLETE",
+        title: "Deployment succeeded",
+        desc: `${record.branch} is live on its preview site.`,
         icon: "check",
         body: `
           <div class="result">
             <div class="result-mark">${oct("check-fill")}</div>
-            <h3>${esc(record.branch)} is ready</h3>
-            <p>This is the success screen a real deployment would show.</p>
+            <h3>Deployment succeeded</h3>
+            <p>${esc(record.branch)} built and uploaded in ${seconds}s.</p>
           </div>
           <div class="modal-data">
             <div><span>Branch</span><b>${esc(record.branch)}</b></div>
             <div><span>Commit</span><b>${esc(record.sha)}</b></div>
-            <div><span>Destination</span><b>${esc(branchByName(record.branch).host)}</b></div>
+            <div><span>Environment</span><b>Preview</b></div>
             <div><span>Duration</span><b>${seconds}s</b></div>
-          </div>`,
+            <div><span>Website</span><b><a class="inline-link" href="https://${esc(branch.host)}" target="_blank" rel="noopener noreferrer">${esc(branch.host)} ${oct("external")}</a></b></div>
+          </div>
+          <p class="limit-note">Sample deployment. The link points at the branch's preview site.</p>`,
         actions: [
           { label: "Close", onClick: closeModal },
-          { label: "View deployments", primary: true, onClick: () => openDeployments(record.branch) }
+          { label: `${oct("history")} View history`, onClick: () => openDeployments(record.branch) },
+          { label: `${oct("external")} Open deployed website`, primary: true, onClick: () => window.open(`https://${branch.host}`, "_blank", "noopener") }
         ]
       });
-      toast("Deployment recorded", `${record.branch} finished in ${seconds}s (sample).`);
+      toast("Deployment succeeded", `${record.branch} finished in ${seconds}s (sample).`);
       return;
     }
 
@@ -770,7 +801,7 @@
     const { record, seconds } = recordRun("canceled");
     openModal({
       eyebrow: "CANCELED",
-      title: "Preview canceled",
+      title: "Deployment canceled",
       desc: "The sample deployment was stopped before it finished.",
       icon: "stop",
       body: `
@@ -811,6 +842,7 @@
   function openDeployment(id) {
     const d = state.deployments.find((item) => item.id === Number(id));
     if (!d) return;
+    const branch = branchByName(d.branch);
 
     openModal({
       eyebrow: "DEPLOYMENT RECORD",
@@ -822,7 +854,7 @@
         <div class="modal-data">
           <div><span>Status</span><b>${(STATUS[d.status] || STATUS.canceled).label}</b></div>
           <div><span>Branch</span><b>${esc(d.branch)}</b></div>
-          <div><span>Commit</span><b>${esc(d.sha)}</b></div>
+          <div><span>Commit</span><b><a class="inline-link" href="${commitUrl(d.sha)}" target="_blank" rel="noopener noreferrer">${esc(d.sha)} ${oct("external")}</a></b></div>
           <div><span>Environment</span><b>${esc(d.env)}</b></div>
           <div><span>Created</span><b>${esc(d.created)}</b></div>
           <div><span>Duration</span><b>${esc(d.duration)}</b></div>
@@ -833,6 +865,9 @@
         <p class="limit-note">Sample record. Real logs would be fetched from Vercel and stripped of secrets before display.</p>`,
       actions: [
         { label: `${oct("history")} Back to deployments`, onClick: () => openDeployments(deployView.branch) },
+        ...(d.status === "ready" && branch
+          ? [{ label: `${oct("external")} Open website`, onClick: () => window.open(`https://${branch.host}`, "_blank", "noopener") }]
+          : []),
         { label: "Close", primary: true, onClick: closeModal }
       ]
     });
