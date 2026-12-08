@@ -605,24 +605,27 @@
       title: "Review deployment",
       desc: `Send ${branch.name} to its preview site.`,
       icon: "rocket",
+      wide: true,
       body: `
         <div class="deploy-target">
           <span class="icon-badge">${oct("branch")}</span>
           <div><small>DEPLOYMENT TARGET</small><b>${esc(branch.name)}</b><a href="https://${esc(branch.host)}" target="_blank" rel="noopener noreferrer">${esc(branch.host)}</a></div>
         </div>
-        <div class="modal-data">
-          <div><span>Repository</span><b>BSMS-Web-App / web</b></div>
-          <div><span>Branch</span><b>${esc(branch.name)}</b></div>
-          <div><span>Commit</span><b>${esc(branch.sha)}</b></div>
-          <div><span>Message</span><b>${esc(branch.message)}</b></div>
-          <div><span>Environment</span><b>Preview</b></div>
-          <div><span>Requested by</span><b>${esc(state.user.name)}</b></div>
-        </div>
-        <div class="allowance">
-          <div class="allowance-title"><b>Deployment allowance</b><span>Counted for you alone</span></div>
-          ${limitRows()}
-        </div>
-        <p class="limit-note">One deployment is counted when you confirm, even if the build fails.</p>`,
+        <div class="modal-split">
+          <div class="modal-data">
+            <div><span>Repository</span><b>BSMS-Web-App / web</b></div>
+            <div><span>Branch</span><b>${esc(branch.name)}</b></div>
+            <div><span>Commit</span><b>${esc(branch.sha)}</b></div>
+            <div><span>Message</span><b>${esc(branch.message)}</b></div>
+            <div><span>Environment</span><b>Preview</b></div>
+            <div><span>Requested by</span><b>${esc(state.user.name)}</b></div>
+          </div>
+          <div class="allowance">
+            <div class="allowance-title"><b>Deployment allowance</b><span>Counted for you alone</span></div>
+            ${limitRows()}
+            <p class="limit-note">One deployment is counted when you confirm, even if the build fails.</p>
+          </div>
+        </div>`,
       actions: [
         { label: "Cancel", onClick: closeModal },
         { label: `Deploy ${esc(branch.name)} ${oct("rocket")}`, primary: true, onClick: () => startDeployment(branch) }
@@ -652,16 +655,23 @@
       title: `Deploying ${branch.name}`,
       desc: "Walking through a sample build. This is a local simulation, not a Vercel run.",
       icon: "rocket",
+      wide: true,
       dismissible: false,
       body: `
         <div class="deploy-target">
           <span class="icon-badge">${oct("branch")}</span>
           <div><small>DEPLOYING</small><b>${esc(branch.name)}</b><a href="https://${esc(branch.host)}" target="_blank" rel="noopener noreferrer">${esc(branch.host)}</a></div>
         </div>
-        <div id="deployProgress">${progressBlock(0)}</div>
-        <div id="stageHost">${stageTrack(0)}</div>
-        <div class="terminal-head">${oct("terminal")} Build output <span class="pill building">${oct("clock")}Simulated</span></div>
-        <pre class="terminal" id="deployLog"></pre>`,
+        <div class="modal-split">
+          <div>
+            <div id="deployProgress">${progressBlock(0)}</div>
+            <div id="stageHost">${stageTrack(0)}</div>
+          </div>
+          <div class="split-panel">
+            <div class="terminal-head">${oct("terminal")} Build output <span class="pill building">${oct("clock")}Simulated</span></div>
+            <pre class="terminal tall" id="deployLog"></pre>
+          </div>
+        </div>`,
       actions: [
         { label: `${oct("stop")} Cancel preview`, onClick: cancelRun },
         { label: `${oct("alert")} Simulate failure`, onClick: failRun }
@@ -851,18 +861,24 @@
       icon: d.status === "ready" ? "check" : d.status === "failed" ? "x-circle" : "stop",
       wide: true,
       body: `
-        <div class="modal-data">
-          <div><span>Status</span><b>${(STATUS[d.status] || STATUS.canceled).label}</b></div>
-          <div><span>Branch</span><b>${esc(d.branch)}</b></div>
-          <div><span>Commit</span><b><a class="inline-link" href="${commitUrl(d.sha)}" target="_blank" rel="noopener noreferrer">${esc(d.sha)} ${oct("external")}</a></b></div>
-          <div><span>Environment</span><b>${esc(d.env)}</b></div>
-          <div><span>Created</span><b>${esc(d.created)}</b></div>
-          <div><span>Duration</span><b>${esc(d.duration)}</b></div>
-          <div><span>Triggered by</span><b>${esc(d.author)}</b></div>
-        </div>
-        <div class="terminal-head">${oct("terminal")} Build output</div>
-        <pre class="terminal">${esc(deploymentLogs(d))}</pre>
-        <p class="limit-note">Sample record. Real logs would be fetched from Vercel and stripped of secrets before display.</p>`,
+        <div class="modal-split">
+          <div>
+            <div class="modal-data">
+              <div><span>Status</span><b>${(STATUS[d.status] || STATUS.canceled).label}</b></div>
+              <div><span>Branch</span><b>${esc(d.branch)}</b></div>
+              <div><span>Commit</span><b><a class="inline-link" href="${commitUrl(d.sha)}" target="_blank" rel="noopener noreferrer">${esc(d.sha)} ${oct("external")}</a></b></div>
+              <div><span>Environment</span><b>${esc(d.env)}</b></div>
+              <div><span>Created</span><b>${esc(d.created)}</b></div>
+              <div><span>Duration</span><b>${esc(d.duration)}</b></div>
+              <div><span>Triggered by</span><b>${esc(d.author)}</b></div>
+            </div>
+            <p class="limit-note">Sample record. Real logs would be fetched from Vercel and stripped of secrets before display.</p>
+          </div>
+          <div class="split-panel">
+            <div class="terminal-head">${oct("terminal")} Build output</div>
+            <pre class="terminal tall">${esc(deploymentLogs(d))}</pre>
+          </div>
+        </div>`,
       actions: [
         { label: `${oct("history")} Back to deployments`, onClick: () => openDeployments(deployView.branch) },
         ...(d.status === "ready" && branch
