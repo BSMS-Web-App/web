@@ -1012,6 +1012,17 @@ body.authed .auth-screen { display: none; }
 .access-list b { font-weight: 400; color: var(--fg); }
 
 .auth-github { width: 100%; font-size: 20px; padding: 13px 18px; }
+.auth-github[disabled] { opacity: 0.6; cursor: not-allowed; }
+.auth-alert {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(187, 0, 30, 0.5);
+  background: rgba(187, 0, 30, 0.14);
+  color: #ff8091;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.auth-alert[hidden] { display: none; }
 .auth-note {
   display: flex;
   align-items: flex-start;

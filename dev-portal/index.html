@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <link rel="icon" href="/img/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="./portal.css?v=7">
+<link rel="stylesheet" href="./portal.css?v=8">
 </head>
 <body>
 
@@ -82,9 +82,11 @@ SPDX-License-Identifier: AGPL-3.0-only
         <svg class="oct" aria-hidden="true"><use href="#i-github"></use></svg> Continue with GitHub
       </button>
 
+      <p class="auth-alert" id="authAlert" hidden></p>
+
       <p class="auth-note">
         <svg class="oct" aria-hidden="true"><use href="#i-shield"></use></svg>
-        <span>UI prototype — no OAuth app is contacted and no token is stored. The write-access check is simulated.</span>
+        <span>Sign-in goes through GitHub. Your session is kept in an encrypted cookie that only this server can read, and it ends after 8 hours.</span>
       </p>
     </div>
 
@@ -144,7 +146,7 @@ SPDX-License-Identifier: AGPL-3.0-only
           </article>
         </div>
 
-        <p class="prototype-note"><svg class="oct"><use href="#i-shield"></use></svg> UI prototype — sample data only. No deployment is sent to Vercel.</p>
+        <p class="prototype-note"><svg class="oct"><use href="#i-shield"></use></svg> Live branches from GitHub · preview deployments from Vercel · production is never touched.</p>
       </div>
     </section>
 
@@ -199,7 +201,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <p class="modal-desc" id="modalDesc"></p>
     <div class="modal-body" id="modalBody"></div>
     <div class="modal-actions" id="modalActions"></div>
-    <div class="modal-foot">Prototype only · no live Vercel request is made</div>
+    <div class="modal-foot">Preview deployments only · production is never touched</div>
   </div>
 </div>
 
@@ -207,6 +209,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <noscript><p class="noscript">This portal preview needs JavaScript to sign in and show deployments.</p></noscript>
 
-<script src="./portal.js?v=7"></script>
+<script src="./portal.js?v=8"></script>
 </body>
 </html>

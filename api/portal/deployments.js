@@ -9,7 +9,18 @@
 import { noStore, readSession, vercelConfigured } from '../../lib/portal-auth.js';
 import { listDeployments } from '../../lib/portal-vercel.js';
 
+export const HOURLY_LIMIT = Number(process.env.PORTAL_HOURLY_LIMIT || 3);
+export const DAILY_LIMIT = Number(process.env.PORTAL_DAILY_LIMIT || 10);
 export const WEEKLY_LIMIT = Number(process.env.PORTAL_WEEKLY_LIMIT || 25);
+
+export function mineSince(deployments, login, sinceMs) {
+    const name = String(login || '').toLowerCase();
+    return deployments.filter((item) =>
+        item.author &&
+        item.author.toLowerCase() === name &&
+        (item.createdAt || 0) >= sinceMs
+    ).length;
+}
 
 export function startOfWeek(now) {
     const date = new Date(now);
@@ -35,18 +46,24 @@ export default async function handler(req, res) {
     }
 
     try {
+        const now = Date.now();
         const deployments = await listDeployments(24);
-        const weekStart = startOfWeek(Date.now());
+        const weekStart = startOfWeek(now);
         const thisWeek = deployments.filter((item) => (item.createdAt || 0) >= weekStart);
-        const mine = thisWeek.filter((item) => item.author && item.author.toLowerCase() === String(session.login).toLowerCase());
+        const weeklyUsed = mineSince(deployments, session.login, weekStart);
 
         return res.status(200).json({
             deployments,
             allowance: {
                 limit: WEEKLY_LIMIT,
-                used: mine.length,
+                used: weeklyUsed,
                 total: thisWeek.length,
-                weekStart
+                weekStart,
+                windows: {
+                    hourly: { used: mineSince(deployments, session.login, now - 60 * 60 * 1000), limit: HOURLY_LIMIT },
+                    daily: { used: mineSince(deployments, session.login, now - 24 * 60 * 60 * 1000), limit: DAILY_LIMIT },
+                    weekly: { used: weeklyUsed, limit: WEEKLY_LIMIT }
+                }
             }
         });
     } catch (error) {
