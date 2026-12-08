@@ -25,7 +25,40 @@ Patrick Hand, near-black surfaces, `#BB001E` accents, glass navigation and revea
   hourly / daily / weekly rolling limits block a new attempt when full.
 
 ## What it is not
-Still a prototype. There is no authentication, no session, no branch-assignment source, no Vercel API
-call and no build runner. Every branch, commit and counter is sample data held in `portal.js`, and the
-sign-in accepts anything on purpose. A production version must verify credentials, re-check the
-developer's branch access, limits and duplicate commits on a server before calling Vercel.
+The page still runs on sample data. There is no branch-assignment source and no build runner. The
+sign-in button and the deploy button do not call the server API yet; they simulate the flow. Wiring
+them to the endpoints below is the next step.
+
+## Server API
+The endpoints are in `api/portal/`. They keep every key on the server and never return a GitHub or
+Vercel token to the browser.
+
+| Endpoint | Method | Does |
+| --- | --- | --- |
+| `/api/portal/auth-start` | GET | Sends the browser to GitHub with a one-time state cookie |
+| `/api/portal/auth-callback` | GET | Exchanges the code, reads `permissions.push` on BSMS-Web-App/web, sets the session |
+| `/api/portal/session` | GET | Tells the page who is signed in |
+| `/api/portal/logout` | POST | Clears the session cookie |
+| `/api/portal/branches` | GET | Branch list with the latest commit of each branch |
+| `/api/portal/deployments` | GET | Deployment list and the weekly allowance |
+| `/api/portal/deploy` | POST | Starts a preview deployment for `{ "ref": "dev8" }` |
+| `/api/portal/deployment?id=` | GET | One deployment, to follow a build to the end |
+
+The session is a signed and encrypted cookie. It holds the GitHub login, the avatar and the
+GitHub token, and it expires after 8 hours. Sign-out clears it.
+
+### Setup
+1. Create a GitHub OAuth app. Set **Authorization callback URL** to the matching host, for example
+   `https://dev8.bsms-web.com/api/portal/auth-callback`. Copy the client id and secret.
+2. Create a Vercel token with deploy rights on the `bsms-web` project.
+3. Add these variables to the Vercel project (Settings → Environment Variables) and to your local
+   `.env`:
+   `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `PORTAL_SESSION_SECRET` (32+ random characters),
+   `GITHUB_OAUTH_REDIRECT_URL` (must match the callback URL exactly), `VERCEL_API_TOKEN`,
+   `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID`, `VERCEL_REPO_ID`, `VERCEL_PROJECT_NAME`,
+   `PORTAL_WEEKLY_LIMIT` (default 25). See `.env.example`.
+4. Redeploy. A missing key makes the endpoint answer `503` with `PORTAL_NOT_CONFIGURED` or
+   `VERCEL_NOT_CONFIGURED`; it never falls back to sample data.
+
+The production host and a preview host need different callback URLs. Use a second OAuth app for the
+preview host, or set `GITHUB_OAUTH_REDIRECT_URL` to the host you test with.
