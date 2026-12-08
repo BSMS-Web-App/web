@@ -1,417 +1,897 @@
+/*
+ * BSMS Web
+ * Copyright © 2026 Jellyfish Jelly
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * Developer Portal prototype.
+ * Everything here is local sample data: no Vercel request, no auth service and no branch is touched.
+ */
 (() => {
-"use strict";
-const $ = (s, r = document) => r.querySelector(s);
-const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-function seedUsageEvents(h,d,w){const n=Date.now(),a=[];for(let i=0;i<h;i++)a.push(n-(i+1)*300000);for(let i=0;i<Math.max(0,d-h);i++)a.push(n-7200000-i*3600000);for(let i=0;i<Math.max(0,w-d);i++)a.push(n-90000000-i*18000000);return a;}
-const state = {
-  plan: "Basic",
-  usage: { hourly: 2, daily: 8, weekly: 31, proCycle: 18, totalCycle: 25, extra: 7, balance: 0.70, graceEnd: "2026-12-28", suspended: false },
-  limits: { hourly: 5, daily: 20, weekly: 50, included: 20, max: 200, price: 0.10, warning: 80 },
-  branches: [
-    {name:"dev1",purpose:"Feature development",sha:"a91b2c3",message:"Refine account dashboard interactions",last:"Today, 4:18 PM",status:"Ready",enabled:true,assignees:["@leo","@maya"],url:"dev1.bsms-web.com"},
-    {name:"dev2",purpose:"Experimental interface work",sha:"b72d91e",message:"Improve experimental interface components",last:"Yesterday, 8:42 PM",status:"Ready",enabled:true,assignees:["@leo","@aiden"],url:"dev2.bsms-web.com"},
-    {name:"dev8",purpose:"Developer Portal development",sha:"c84a8bc",message:"Build interactive Dev Portal experience",last:"Yesterday, 3:05 PM",status:"Ready",enabled:true,assignees:["@leo"],url:"dev8.bsms-web.com"}
-  ],
-  deployments: [
-    {status:"ready",branch:"dev1",sha:"8f31c2a",message:"Add account dashboard refinements",env:"Preview",created:"Today, 4:18 PM",duration:"42s",author:"Leo Placencia",id:1},
-    {status:"ready",branch:"dev2",sha:"3bd921e",message:"Update experimental UI components",env:"Preview",created:"Yesterday, 8:42 PM",duration:"38s",author:"Maya Rivera",id:2},
-    {status:"ready",branch:"dev8",sha:"f04a8bc",message:"Rebuild Dev Portal experience",env:"Preview",created:"Yesterday, 3:05 PM",duration:"51s",author:"Leo Placencia",id:3},
-    {status:"error",branch:"dev1",sha:"a42bc19",message:"Adjust navigation spacing",env:"Preview",created:"Nov 19, 2:11 PM",duration:"Failed",author:"Leo Placencia",id:4},
-    {status:"ready",branch:"dev2",sha:"c91e3d0",message:"Polish game cards",env:"Preview",created:"Nov 18, 6:24 PM",duration:"36s",author:"Aiden Patel",id:5},
-    {status:"ready",branch:"dev8",sha:"e2b6f11",message:"Initial portal layout",env:"Preview",created:"Nov 18, 4:07 PM",duration:"48s",author:"Leo Placencia",id:6},
-    {status:"ready",branch:"dev1",sha:"9c20da1",message:"Fix account panel overflow",env:"Preview",created:"Nov 17, 1:52 PM",duration:"44s",author:"Maya Rivera",id:7},
-    {status:"ready",branch:"dev2",sha:"7a13cc8",message:"Add responsive game grid",env:"Preview",created:"Nov 16, 11:19 AM",duration:"39s",author:"Aiden Patel",id:8}
-  ],
-  people: [
-    {initials:"LP",name:"Leo Placencia",handle:"@leo",role:"Developer",branches:["dev1","dev2","dev8"],total:128,success:124,prs:18,enabled:true,usageEvents:seedUsageEvents(2,8,31)},
-    {initials:"MR",name:"Maya Rivera",handle:"@maya",role:"Developer",branches:["dev1","dev2"],total:94,success:91,prs:14,enabled:true,usageEvents:seedUsageEvents(1,4,12)},
-    {initials:"AP",name:"Aiden Patel",handle:"@aiden",role:"Developer",branches:["dev2","dev8"],total:67,success:64,prs:9,enabled:true,usageEvents:seedUsageEvents(0,3,16)},
-    {initials:"JW",name:"Jordan Wells",handle:"@jordan",role:"Developer",branches:["dev1"],total:22,success:21,prs:3,enabled:true,usageEvents:seedUsageEvents(0,1,5)},
-    {initials:"SK",name:"Sam Kim",handle:"@sam",role:"Developer",branches:["dev1","dev2","dev8","dev4"],total:156,success:151,prs:26,enabled:true,usageEvents:seedUsageEvents(3,12,38)},
-    {initials:"TC",name:"Taylor Chen",handle:"@taylor",role:"Developer",branches:["dev4"],total:18,success:17,prs:2,enabled:false,usageEvents:seedUsageEvents(0,0,2)}
-  ],
-  settings: {deploymentNotifications:true,reducedMotion:false,compactTables:false,success:true,failure:true,branch:true,billing:true,loginAlerts:true},
-  notices: [{title:"Deployment ready",detail:"dev1 · Today at 4:18 PM",read:false},{title:"Branch access updated",detail:"dev8 assigned · Yesterday",read:true}],
-  ledger: [
-    {date:"Nov 21, 2026",developer:"@leo",type:"Additional deployment",branch:"dev1",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 20, 2026",developer:"@leo",type:"Additional deployment",branch:"dev2",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 19, 2026",developer:"@leo",type:"Additional deployment",branch:"dev8",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 18, 2026",developer:"@leo",type:"Additional deployment",branch:"dev1",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 17, 2026",developer:"@leo",type:"Additional deployment",branch:"dev2",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 16, 2026",developer:"@leo",type:"Additional deployment",branch:"dev8",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 15, 2026",developer:"@leo",type:"Additional deployment",branch:"dev1",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 21, 2026",developer:"@maya",type:"Additional deployment",branch:"dev1",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 21, 2026",developer:"@maya",type:"Additional deployment",branch:"dev2",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 21, 2026",developer:"@maya",type:"Additional deployment",branch:"dev8",amount:0.10,status:"Recorded",note:"Sample deployment charge"},
-    {date:"Nov 20, 2026",developer:"@maya",type:"Manual payment",branch:"—",amount:-0.30,status:"Paid",note:"Sample partial payment"}
-  ],
-  audit: [
-    {title:"Branch dev8 assigned to Leo Placencia",detail:"Today · Administrator"},
-    {title:"Deployment created",detail:"Today · Leo Placencia"},
-    {title:"Pro plan recorded for Maya Rivera",detail:"Yesterday · Administrator"},
-    {title:"Developer account invited",detail:"Nov 18 · Administrator"}
-  ],
-  adminTab:"dashboard", deploymentFilter:"all", branchFilter:"all", planView:"basic",
-  modalTimer:null, activeDeployment:null, profileHandle:"@leo"
-};
-let demoTimer = null, demoStartedAt = 0, demoStage = 0, demoLogIndex = 0;
-const $modal = $("#modalBackdrop");
-const icon = name => '<iconify-icon icon="octicon:' + name + '-16"></iconify-icon>';
-const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function usageCounts(person=currentPerson()){const n=Date.now(),e=person.usageEvents||[];return {hourly:e.filter(t=>n-t<3600000).length,daily:e.filter(t=>n-t<86400000).length,weekly:e.filter(t=>n-t<604800000).length};}
-const money = n => "$" + Number(n || 0).toFixed(2);
-function toast(title, detail = "Preview only. No live service was changed.") {
-  const region = $("#toastRegion"); if (!region) return;
-  const node = document.createElement("div"); node.className = "toast";
-  node.innerHTML = "<b>" + esc(title) + "</b><small>" + esc(detail) + "</small>";
-  region.append(node); window.setTimeout(() => node.remove(), 3600);
-}
-function closeModal() {
-  if (demoTimer) { toast("Deployment still running","Use Cancel preview to stop the sample deployment."); return; }
-  if (state.modalTimer) { clearTimeout(state.modalTimer); state.modalTimer = null; }
-  if (!$modal) return;
-  $modal.classList.remove("open"); $modal.setAttribute("aria-hidden","true");
-  document.body.style.overflow = "";
-  const sc = $("#modalScroll"); if (sc) sc.onscroll = null;
-}
-function modal(title, description, body, primary = "Close", action = closeModal, options = {}) {
-  closeModal();
-  $("#modalTitle").textContent = title;
-  $("#modalDescription").textContent = description;
-  $("#modalBody").innerHTML = body;
-  $("#modalIcon").innerHTML = icon(options.icon || "info");
-  const actions = $(".modal-actions");
-  actions.innerHTML = '<button class="button secondary" data-close>Cancel</button><button class="button primary" id="modalPrimary">' + esc(primary) + '</button>';
-  $("#modalPrimary").onclick = action;
-  $(".modal-x").style.display = options.hideX ? "none" : "";
-  $modal.classList.add("open"); $modal.setAttribute("aria-hidden","false");
-  document.body.style.overflow = "hidden";
-  const sc = $("#modalScroll"), hint = $("#scrollHint");
-  if (sc && hint) {
-    const update = () => hint.classList.toggle("visible", sc.scrollHeight > sc.clientHeight + 24 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 16);
-    sc.scrollTop = 0; sc.onscroll = update; requestAnimationFrame(update);
-  }
-}
-function go(page) {
-  if (!$("#page-" + page)) return;
-  $$(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
-  $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.page === page));
-  const names = {overview:"Overview",branches:"Branches",deployments:"Deployments",analytics:"Analytics",directory:"Developer directory",settings:"Settings",admin:"Admin console",profile:"Developer profile"};
-  $("#crumb").textContent = names[page] || page;
-  window.scrollTo({top:0,behavior:state.settings.reducedMotion ? "auto" : "smooth"});
-  if (page === "branches") renderBranches();
-  if (page === "deployments") renderDeployments();
-  if (page === "directory") renderPeople();
-  if (page === "admin") renderAdmin();
-}
-function currentPerson() { return state.people.find(p => p.handle === state.profileHandle) || state.people[0]; }
-function updateUsage(){const u=usageCounts(currentPerson());["hourly","daily","weekly"].forEach(k=>{const max=state.limits[k],used=u[k],pct=Math.min(100,used/max*100);$$(".limit-row").forEach(row=>{const label=row.querySelector("b");if(label&&label.textContent.toLowerCase().startsWith(k.slice(0,-2))){const v=row.querySelector("span");if(v)v.textContent=used+" / "+max;const bar=row.querySelector(".progress i");if(bar)bar.style.width=pct+"%";row.querySelector(".progress")?.classList.toggle("blocked",used>=max);row.querySelector(".progress")?.classList.toggle("warning",used<max&&pct>=state.limits.warning);}});});const week=$("#page-overview .metric-card:nth-child(2) strong");if(week)week.innerHTML=u.weekly+'<span class="metric-unit">/ '+state.limits.weekly+'</span>';}
-function renderBranches(query = $("#branchSearch")?.value || "") {
-  const el = $("#branchList"); if (!el) return;
-  const assigned = state.branches.filter(b => b.assignees.includes(state.profileHandle));
-  const list = assigned.filter(b => (b.name + " " + b.purpose).toLowerCase().includes(query.toLowerCase()) && (state.branchFilter === "all" || b.status.toLowerCase() === state.branchFilter));
-  el.innerHTML = list.map(b => '<article class="branch-row"><span class="branch-glyph">' + icon("git-branch") + '</span><div class="branch-row-main"><b>' + esc(b.name) + '</b><p>' + esc(b.purpose) + '</p></div><div class="branch-row-meta"><span>COMMIT <code>' + esc(b.sha) + '</code></span><span>LAST DEPLOY <span>' + esc(b.last) + '</span></span></div><span class="status-pill ' + (b.enabled===false?"blocked":"ready") + '">● ' + (b.enabled===false?"Disabled":esc(b.status)) + '</span><button class="button primary" data-deploy="' + esc(b.name) + '" ' + (b.enabled===false?"disabled":"") + '>Deploy ↗</button><button class="square-button" data-branch-details="' + esc(b.name) + '" aria-label="Branch details">' + icon("kebab-horizontal") + '</button></article>').join("") || '<div class="empty-state">No branches match this filter.</div>';
-}
-function renderDeployments() {
-  const q = ($("#deploymentSearch")?.value || "").toLowerCase();
-  const rows = state.deployments.filter(d => (state.deploymentFilter === "all" || d.status === state.deploymentFilter) && Object.values(d).join(" ").toLowerCase().includes(q));
-  $("#deploymentRows").innerHTML = rows.map(d => '<tr><td><span class="table-status ' + (d.status === "ready" ? "" : "error") + '">● ' + (d.status === "ready" ? "READY" : d.status === "error" ? "FAILED" : "CANCELED") + '</span></td><td><span class="table-branch">' + icon("git-branch") + '<b>' + esc(d.branch) + '</b></span></td><td><code>' + esc(d.sha) + '</code><div class="table-muted">' + esc(d.message) + '</div></td><td>' + esc(d.env) + '</td><td>' + esc(d.created) + '</td><td>' + esc(d.duration) + '</td><td><button class="row-action" data-deployment-detail="' + d.id + '">Details →</button></td></tr>').join("") || '<tr><td colspan="7">No deployments match this filter.</td></tr>';
-  $$(".tab").forEach(b => b.classList.toggle("active", b.dataset.filter === state.deploymentFilter));
-}
-function deploymentDetail(id) {
-  const d = state.deployments.find(x => x.id === Number(id)); if (!d) return;
-  const logStatus=d.status==="ready"?"Build completed successfully":d.status==="error"?"Sample build failed":"Deployment canceled by developer";
-  modal("Deployment details", d.message, '<div class="modal-data"><div><span>Status</span><b>' + d.status.toUpperCase() + '</b></div><div><span>Branch</span><b>' + esc(d.branch) + '</b></div><div><span>Commit</span><b>' + esc(d.sha) + '</b></div><div><span>Environment</span><b>' + esc(d.env) + '</b></div><div><span>Created</span><b>' + esc(d.created) + '</b></div><div><span>Duration</span><b>' + esc(d.duration) + '</b></div><div><span>Triggered by</span><b>' + esc(d.author) + '</b></div></div><details class="build-logs" open><summary>Sample deployment logs</summary><pre>[portal] Deployment record loaded\n[git] Branch: '+esc(d.branch)+'\n[git] Commit: '+esc(d.sha)+'\n[build] '+logStatus+'\n[portal] Final status: '+esc(d.status.toUpperCase())+'</pre></details><div class="modal-callout neutral-callout">Sample deployment record. Production logs and status would be retrieved from Vercel and sanitized before display.</div>', "Close details", closeModal, {icon:"file"});
-}
-function renderPeople(query = $("#developerSearch")?.value || "") {
-  const el = $("#developerGrid"); if (!el) return;
-  const visible = state.people.filter(p => (p.name + " " + p.handle).toLowerCase().includes(query.toLowerCase()));
-  el.innerHTML = visible.map(p => '<article class="developer-card" data-person="' + esc(p.handle) + '" tabindex="0" role="button"><div class="developer-head"><span class="developer-avatar">' + esc(p.initials) + '</span><div><b>' + esc(p.name) + '</b><small>' + esc(p.handle) + ' · ' + esc(p.role) + '</small></div></div><p>Contributing to the BSMS Web ecosystem.</p><div class="developer-stats"><span>' + p.branches.length + ' branches</span><b>' + p.total + ' deployments</b></div><div class="developer-card-footer">View developer profile ' + icon("arrow-right") + '</div></article>').join("") || '<div class="empty-state">No developers match your search.</div>';
-}
-function showPerson(handle) {
-  const p = state.people.find(x => x.handle === handle); if (!p) return;
-  modal(p.name, "Public developer profile · Sample information only.", '<div class="developer-profile-modal"><div class="developer-avatar">' + esc(p.initials) + '</div><div><b>' + esc(p.name) + '</b><small>' + esc(p.handle) + ' · ' + esc(p.role) + '</small></div></div><div class="modal-data"><div><span>Assigned branches</span><b>' + p.branches.length + '</b></div><div><span>Branches</span><b>' + esc(p.branches.join(", ")) + '</b></div><div><span>Total deployments</span><b>' + p.total + '</b></div><div><span>Successful deployments</span><b>' + p.success + '</b></div><div><span>Success rate</span><b>' + (p.total ? (p.success / p.total * 100).toFixed(1) : "0.0") + '%</b></div><div><span>Pull requests</span><b>' + p.prs + '</b></div></div><div class="modal-callout neutral-callout">Public profiles show developer activity and assigned branch names. Billing balances, payment records, credentials, and private account data are not shown.</div>', "Close profile", closeModal, {icon:"person"});
-}
-function renderAdmin() {
-  const c = $("#adminContent"); if (!c) return;
-  const tabs = $$(".admin-tabs [data-admin]");
-  tabs.forEach(b => b.classList.toggle("active", b.dataset.admin === state.adminTab));
-  const row = (a,b,action,label) => '<div class="admin-line"><b>' + a + '</b><span>' + b + (action ? ' <button class="text-button" data-admin-action="' + action + '">' + (label || "Manage →") + '</button>' : '') + '</span></div>';
-  let html = "";
-  if (state.adminTab === "dashboard") {
-    html = '<div class="admin-kpis"><div class="admin-kpi"><span>Developer accounts</span><b>' + state.people.length + '</b></div><div class="admin-kpi"><span>Deployments today</span><b>' + state.deployments.filter(d => d.created.startsWith("Today")).length + '</b></div><div class="admin-kpi"><span>Active developers</span><b>' + state.people.filter(p => p.enabled).length + '</b></div><div class="admin-kpi"><span>Queued deployments</span><b>02</b></div></div><div class="admin-box"><h3>System overview</h3>' + row("Vercel deployment API","Operational · Simulated") + row("GitHub integration","Connected · Simulated") + row("Usage accounting","Local preview data") + row("Developer authentication","Not connected · Demo") + '</div><div class="admin-box"><h3>Recent administrative activity</h3>' + state.audit.slice(0,4).map(a => row(esc(a.title),esc(a.detail))).join("") + '</div>';
-  } else if (state.adminTab === "developers") {
-    html = '<div class="admin-box"><div class="panel-heading"><div><h3>Developer accounts</h3><p>Manage sample access and branch visibility.</p></div><button class="button primary" data-admin-action="add-developer">Add developer</button></div>' + state.people.map(p => row(esc(p.name) + ' <small>' + esc(p.handle) + '</small>', (p.enabled ? "Enabled" : "Disabled") + ' · ' + p.branches.length + ' branches', "developer:" + p.handle, "Manage →")).join("") + '</div>';
-  } else if (state.adminTab === "branches") {
-    html = '<div class="admin-box"><h3>Branch assignments & destinations</h3>' + state.branches.map(b => row(esc(b.name) + ' · ' + esc(b.purpose), esc(b.url) + ' · ' + b.assignees.length + ' developers · ' + (b.enabled===false?"Disabled":"Enabled"), "branch:" + b.name, "Edit →") + '<button class="text-button" data-admin-action="branch-toggle:' + esc(b.name) + '">' + (b.enabled===false?"Enable":"Disable") + '</button><button class="text-button" data-admin-action="branch-remove:' + esc(b.name) + '">Remove</button>').join("") + '<button class="button primary" data-admin-action="add-branch">Add branch</button></div>';
-  } else if (state.adminTab === "deployments") {
-    const selected=state.adminDeploymentFilter||"all";
-    const items=state.deployments.filter(d=>selected==="all"||d.status===selected);
-    html = '<div class="admin-box"><div class="panel-heading"><div><h3>Deployment oversight</h3><p>Filter records and inspect status, commit information, and sample logs.</p></div><select id="adminDeploymentFilter" class="select"><option value="all" '+(selected==="all"?"selected":"")+'>All statuses</option><option value="ready" '+(selected==="ready"?"selected":"")+'>Ready</option><option value="error" '+(selected==="error"?"selected":"")+'>Failed</option></select></div>' + items.map(d => row(esc(d.branch) + ' · ' + esc(d.sha), esc(d.status.toUpperCase()) + ' · ' + esc(d.created), "deployment:" + d.id, "Inspect →")).join("") + '</div>';
-  } else if (state.adminTab === "analytics") {
-    html = '<div class="admin-kpis"><div class="admin-kpi"><span>Deployments · 30 days</span><b>128</b></div><div class="admin-kpi"><span>Success rate</span><b>96.8%</b></div><div class="admin-kpi"><span>Average duration</span><b>44s</b></div><div class="admin-kpi"><span>Active developers</span><b>' + state.people.filter(p=>p.enabled).length + '</b></div></div><div class="admin-box"><h3>Team deployment activity</h3><p class="table-muted">Illustrative activity trend; GitHub contribution data is kept separate from deployment data.</p><div class="chart-bars">' + Array.from({length:20},(_,i)=>'<i style="--bar:'+(24+(i*17)%65)+'%"></i>').join("") + '</div></div><div class="admin-box"><h3>Developer performance</h3>' + state.people.map(p=>row(esc(p.name),p.total+' deployments · '+(p.total?(p.success/p.total*100).toFixed(1):"0.0")+'% success')).join("") + '</div>';
-  } else if (state.adminTab === "plans") {
-    html = '<div class="admin-box"><div class="panel-heading"><div><h3>Plan configuration</h3><p>Sample global plan values.</p></div><button class="button secondary" data-admin-action="edit-plans">Edit limits</button></div>' + row("Basic hourly / daily / weekly", state.limits.hourly + " / " + state.limits.daily + " / " + state.limits.weekly) + row("Pro included / maximum", state.limits.included + " / " + state.limits.max) + row("Additional deployment price", money(state.limits.price)) + row("Billing renewal day","21st of each month") + '</div>';
-  } else if (state.adminTab === "billing") {
-    const pros=state.people.filter(p=>p.plan==="Pro");
-    html = '<div class="admin-kpis"><div class="admin-kpi"><span>Outstanding balances</span><b>' + money(pros.reduce((sum,p)=>sum+p.balance,0)) + '</b></div><div class="admin-kpi"><span>Pro developers</span><b>' + pros.length + '</b></div><div class="admin-kpi"><span>Grace period</span><b>' + (state.usage.graceEnd||"—") + '</b></div><div class="admin-kpi"><span>Recorded payments</span><b>' + state.ledger.filter(x=>x.type==="Manual payment").length + '</b></div></div><div class="admin-box"><div class="panel-heading"><div><h3>Pro payment management</h3><p>Basic accounts never appear in the billing ledger.</p></div><button class="button primary" data-admin-action="record-payment">Record payment</button></div>' + pros.map(p=>row(esc(p.name),money(p.balance)+(p.balance?" outstanding":" paid"),"billing:"+p.handle,"Manage →")).join("") + '<button class="button secondary" data-admin-action="grace-period">Manage grace periods</button></div><div class="admin-box"><h3>Billing ledger</h3><div class="table-scroll"><table><thead><tr><th>DATE</th><th>DEVELOPER</th><th>DESCRIPTION</th><th>BRANCH</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody>' + state.ledger.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.developer)+'</td><td>'+esc(x.type)+'</td><td>'+esc(x.branch)+'</td><td>'+(x.amount<0?"−":"")+money(Math.abs(x.amount))+'</td><td>'+esc(x.status)+'</td></tr>').join("") + '</tbody></table></div></div>';
-  } else if (state.adminTab === "permissions") {
-    html = '<div class="admin-box"><h3>Role permissions</h3>' + row("Developer","Deploy assigned branches · View own usage") + row("Moderator","View developers · No billing access") + row("Administrator","Manage branches, plans, and access") + row("Owner","Full administrative access") + '<button class="button secondary" data-admin-action="permissions">Edit permission matrix</button></div>';
-  } else if (state.adminTab === "settings") {
-    html = '<div class="admin-box"><h3>Global portal settings</h3>' + row("Deployment warning threshold",state.limits.warning + "%") + row("Individual developer limits",state.limits.hourly + " / " + state.limits.daily + " / " + state.limits.weekly) + '</div>';
-  } else {
-    html = '<div class="admin-box"><h3>Audit log</h3>' + state.audit.map(a => row(esc(a.title),esc(a.detail))).join("") + '</div>';
-  }
-  c.innerHTML = html;
-}
-function audit(title) { state.audit.unshift({title,detail:"Just now · Administrator (demo)"}); }
-function openBranch(name) {
-  const b = state.branches.find(x => x.name === name); if (!b) return;
-  modal(name + " branch details","Source control and deployment target information.",'<div class="modal-data"><div><span>Branch</span><b>' + esc(b.name) + '</b></div><div><span>Purpose</span><b>' + esc(b.purpose) + '</b></div><div><span>Latest commit</span><b>' + esc(b.sha) + '</b></div><div><span>Commit message</span><b>' + esc(b.message) + '</b></div><div><span>Latest deployment</span><b>' + esc(b.last) + '</b></div><div><span>Destination</span><b>' + esc(b.url) + '</b></div><div><span>Assigned developers</span><b>' + esc(b.assignees.join(", ")) + '</b></div></div><div class="demo-links"><a href="https://github.com/BSMS-Web-App/web/tree/' + encodeURIComponent(b.name) + '" target="_blank" rel="noopener">Open GitHub branch ↗</a> · <a href="https://' + esc(b.url) + '" target="_blank" rel="noopener">Open preview site ↗</a></div>',"View deployments",() => {closeModal();state.deploymentFilter="all";go("deployments");}, {icon:"git-branch"});
-}
-function canDeploy(branch){const me=currentPerson(),b=state.branches.find(x=>x.name===branch),u=usageCounts(me);if(!me.enabled){toast("Developer access disabled","An administrator has disabled this sample developer account.");return false;}if(!b||!b.assignees.includes(state.profileHandle)){toast("Branch access unavailable","You are not assigned to this branch.");return false;}if(b.enabled===false){toast("Branch deployment disabled","An administrator has temporarily disabled deployments for this branch. The website and history remain available.");return false;}const reached=[["hourly",state.limits.hourly],["daily",state.limits.daily],["weekly",state.limits.weekly]].find(([k,max])=>u[k]>=max);if(reached){modal("Deployment limit reached","Your "+reached[0]+" rolling limit has been reached. Other developers are not affected.",limitBody(reached[0]),"Understood",closeModal,{icon:"alert"});return false;}const prev=state.deployments.find(d=>d.branch===branch&&d.sha===b.sha&&d.env==="Preview"&&d.status==="ready");if(prev){modal("Commit already deployed","This exact commit was already deployed successfully to this branch and environment.",'<div class="modal-data"><div><span>Branch</span><b>'+esc(branch)+'</b></div><div><span>Commit SHA</span><b>'+esc(b.sha)+'</b></div><div><span>Previous deployment</span><b>'+esc(prev.created)+'</b></div><div><span>Destination</span><b>'+esc(b.url)+'</b></div></div><div class="modal-callout">Duplicate successful deployments are blocked. A failed deployment of this commit can be retried.</div>',"Close",closeModal,{icon:"alert"});return false;}return true;}
-function limitBody(which){const u=usageCounts(currentPerson());return ["hourly","daily","weekly"].map(k=>'<div class="limit-row"><div><b>'+({hourly:"Hourly",daily:"Daily",weekly:"Weekly"}[k])+' limit</b><span>'+u[k]+' / '+state.limits[k]+'</span></div><div class="progress '+(u[k]>=state.limits[k]?"blocked":"")+'"><i style="width:'+Math.min(100,u[k]/state.limits[k]*100)+'%"></i></div></div>').join("")+'<div class="modal-callout">A new deployment becomes available when an older deployment leaves the rolling window. Other developers are unaffected.</div>';}
-function deploy(name) {
-  const b = state.branches.find(x => x.name === name); if (!b || !canDeploy(name)) return;
-  const duplicate = state.deployments.some(d => d.branch === name && d.sha === b.sha && d.env === "Preview" && d.status === "ready");
-  const used = "Your individual rolling allowance";
-  const body = '<div class="deploy-review"><div class="deploy-target"><span class="deploy-target-icon">' + icon("git-branch") + '</span><div><small>DEPLOYMENT TARGET</small><b>' + esc(b.name) + '</b><a href="https://' + esc(b.url) + '" target="_blank" rel="noopener">' + esc(b.url) + '</a></div><span class="status-pill ready">PREVIEW</span></div><div class="modal-data"><div><span>Repository</span><b>BSMS-Web-App / web</b></div><div><span>GitHub branch</span><b>web/tree/' + esc(b.name) + '</b></div><div><span>Latest commit</span><b>' + esc(b.sha) + '</b></div><div><span>Commit message</span><b>' + esc(b.message) + '</b></div><div><span>Environment</span><b>Preview</b></div><div><span>Requested by</span><b>Leo Placencia</b></div></div><section class="deploy-usage"><div class="deploy-usage-heading"><b>Deployment allowance</b><span>' + used + '</span></div>' + limitBody("hourly") + '</section><div class="modal-callout neutral-callout">Demo simulation only. No Vercel request will be made. The real service must revalidate permissions, individual rate limits, and duplicate commits on the server.</div><div class="duplicate-demo"><b>Duplicate protection</b><p>Successful commits cannot be deployed twice to the same branch and environment. Failed attempts can be retried.</p><div class="demo-links"><button class="text-button" id="previewLimit">Preview blocked limit state</button></div></div></div>';
-  modal("Review deployment","Review the branch, commit, destination, and usage before confirming.",body,"Confirm demo deployment",() => startDeployment(b),{icon:"rocket"});
-  $("#previewLimit").onclick = () => modal("Deployment limit reached","The hourly rolling limit has been exhausted.",limitBody("hourly"),"Got it",closeModal,{icon:"alert"});
-}
-const stages = ["Validating request","Initializing","Queued","Preparing","Building","Processing","Deploying","Finalizing"];
-const logLines = b => ["[portal] Demo deployment request accepted","[checks] Branch assignment verified (sample)","[checks] Rolling limits available (sample)","[git] Resolving commit " + b.sha,"[build] Installing dependencies","[build] Running production build","[output] Preparing preview deployment","[complete] Sample deployment ready"];
-function startDeployment(b) {
-  closeModal(); state.activeDeployment = b; demoStartedAt = Date.now(); demoStage = 0; demoLogIndex = 0;
-  // A deployment attempt consumes allowance, including a build that later fails.
-  currentPerson().usageEvents.push(Date.now());
-  updateUsage();
-  const body = '<div class="deployment-live"><div class="live-orbit"><span></span><span></span><span></span><div>' + icon("rocket") + '</div></div><span class="eyebrow">SIMULATED DEPLOYMENT</span><h2 id="demoStageTitle">' + stages[0] + '</h2><p>Working through a local sample deployment. No request is sent to Vercel.</p><div class="deployment-meta"><div><small>BRANCH</small><b>' + esc(b.name) + '</b></div><div><small>COMMIT</small><b>' + esc(b.sha) + '</b></div><div><small>ELAPSED</small><b id="demoElapsed">0s</b></div></div><div class="stage-track">' + stages.map((s,i) => '<div class="stage-step ' + (i === 0 ? "current" : "") + '"><i></i><span>' + s + '</span></div>').join("") + '</div><details class="build-logs" open><summary><span>' + icon("terminal") + ' Build output</span><span>DEMO LOGS</span></summary><pre id="demoLogs"></pre></details></div>';
-  modal("Deployment in progress","The sequence continues only while this preview is open.",body,"Cancel preview",cancelDeployment,{icon:"rocket",hideX:true});
-  $(".modal-actions").innerHTML = '<button class="button secondary" id="cancelDeployment">Cancel preview</button><button class="button secondary" id="previewFailure">Preview failure</button>';
-  $("#cancelDeployment").onclick = cancelDeployment;
-  $("#previewFailure").onclick = () => finishFailure();
-  addDemoLog();
-  demoTimer = window.setInterval(() => {
-    demoStage = Math.min(demoStage + 1, stages.length - 1);
-    $("#demoStageTitle").textContent = stages[demoStage];
-    $("#demoElapsed").textContent = Math.floor((Date.now()-demoStartedAt)/1000) + "s";
-    $$(".stage-step").forEach((el,i) => {el.classList.toggle("done",i<demoStage);el.classList.toggle("current",i===demoStage);});
-    addDemoLog();
-    if (demoStage === stages.length - 1) {
-      clearInterval(demoTimer); demoTimer = null;
-      state.modalTimer = window.setTimeout(finishSuccess,700);
-    }
-  },850);
-}
-function addDemoLog() {
-  const logs = $("#demoLogs"); if (!logs) return;
-  const lines = logLines(state.activeDeployment);
-  if (demoLogIndex < lines.length) { logs.textContent += lines[demoLogIndex++] + "\n"; logs.scrollTop = logs.scrollHeight; }
-}
-function cancelDeployment() {
-  if (demoTimer) {clearInterval(demoTimer);demoTimer=null;}
-  if (state.modalTimer) {clearTimeout(state.modalTimer);state.modalTimer=null;}
-  const b=state.activeDeployment;
-  if(b){state.deployments.unshift({status:"canceled",branch:b.name,sha:b.sha,message:b.message,env:"Preview",created:"Just now",duration:Math.max(1,Math.floor((Date.now()-demoStartedAt)/1000))+"s",author:"Leo Placencia",id:Math.max(0,...state.deployments.map(d=>d.id))+1});currentPerson().total++;audit("Demo deployment canceled · "+b.name);renderDeployments();renderAdmin();}
-  modal("Preview canceled","The simulated deployment was canceled before completion.",'<div class="modal-callout neutral-callout">The attempt is recorded as canceled in sample history. No live deployment was created.</div>',"Close",closeModal,{icon:"x"});
-}
-function finishSuccess() {
-  const b = state.activeDeployment; if (!b) return;
-  const seconds = Math.max(1,Math.floor((Date.now()-demoStartedAt)/1000));
-  const now = new Date().toLocaleString("en-US",{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
-  const record = {status:"ready",branch:b.name,sha:b.sha,message:b.message,env:"Preview",created:"Just now · " + now,duration:seconds+"s",author:"Leo Placencia",id:Math.max(0,...state.deployments.map(d=>d.id))+1};
-  state.deployments.unshift(record); b.last = "Just now";
-  currentPerson().total++;currentPerson().success++;audit("Demo deployment completed · " + b.name);
-  updateUsage();renderDeployments();renderAdmin();
-  modal("Deployment completed","The local simulation finished successfully.",'<div class="completion-state"><div class="completion-mark">' + icon("check-circle-fill") + '</div><span class="eyebrow">SIMULATION COMPLETE</span><h2>Deployment ready</h2><p>This is a sample success screen. No website was deployed.</p><div class="modal-data"><div><span>Branch</span><b>' + esc(b.name) + '</b></div><div><span>Commit</span><b>' + esc(b.sha) + '</b></div><div><span>Destination</span><b>' + esc(b.url) + '</b></div><div><span>Duration</span><b>' + seconds + ' seconds</b></div></div></div>',"Continue",() => {closeModal();toast("Demo deployment saved","Sample history and usage counters were updated locally.");},{icon:"check-circle"});
-  $(".modal-actions").innerHTML = '<button class="button secondary" id="successClose">Close</button><button class="button primary" id="successHistory">View deployment history</button>';
-  $("#successClose").onclick = () => {closeModal();toast("Demo deployment saved","Sample data was updated locally.");};
-  $("#successHistory").onclick = () => {closeModal();go("deployments");};
-}
-function finishFailure() {
-  if (demoTimer) {clearInterval(demoTimer);demoTimer=null;}
-  const b = state.activeDeployment, seconds = Math.max(1,Math.floor((Date.now()-demoStartedAt)/1000));
-  const record = {status:"error",branch:b.name,sha:b.sha,message:b.message,env:"Preview",created:"Just now",duration:"Failed",author:"Leo Placencia",id:Math.max(0,...state.deployments.map(d=>d.id))+1};
-  state.deployments.unshift(record);currentPerson().total++;audit("Demo deployment failed · " + b.name);renderDeployments();renderAdmin();
-  modal("Deployment failed","Inspect the sample build output or retry the failed deployment.",'<div class="failure-state"><div class="failure-mark">' + icon("alert") + '</div><span class="eyebrow">SIMULATED FAILURE</span><h2>Deployment failed</h2><p>No real deployment was attempted.</p><div class="modal-data"><div><span>Branch</span><b>' + esc(b.name) + '</b></div><div><span>Commit</span><b>' + esc(b.sha) + '</b></div><div><span>Elapsed time</span><b>' + seconds + ' seconds</b></div><div><span>Error</span><b>Sample build command returned a non-zero status</b></div></div><details class="build-logs" open><summary>Sample error output</summary><pre>[build] Compiling application...\n[build] Error: sample compilation failure\n[portal] Deployment marked as failed</pre></details></div>',"Retry demo",() => startDeployment(b),{icon:"alert"});
-  $(".modal-actions").innerHTML = '<button class="button secondary" id="failureClose">Close</button><button class="button primary" id="failureRetry">Retry demo</button>';
-  $("#failureClose").onclick=closeModal;$("#failureRetry").onclick=()=>startDeployment(b);
-}
-function exportCSV() {
-  const headers = ["status","branch","commit","message","environment","created","duration","author"];
-  const rows = state.deployments.map(d => headers.map(k => '"' + String(k==="commit"?d.sha:k==="message"?d.message:k==="environment"?d.env:d[k] ?? "").replace(/"/g,'""') + '"').join(","));
-  const blob = new Blob([[headers.join(","),...rows].join("\n")],{type:"text/csv;charset=utf-8"});
-  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="bsms-deployment-history-demo.csv";a.click();URL.revokeObjectURL(url);toast("CSV exported","Downloaded sample deployment history.");
-}
-function exportBilling() {
-  if (state.plan === "Basic" && state.planView !== "pro") {toast("No Basic billing ledger","Basic is free and has no payment history.");return;}
-  const headers=["date","developer","description","branch","amount","status"];
-  const rows=state.ledger.filter(x=>x.developer===currentPerson().handle).map(x=>[x.date,x.developer,x.type,x.branch,x.amount,x.status].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(","));
-  const csv=[headers.join(","),...rows].join("\n");
-  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"})),a=document.createElement("a");a.href=url;a.download="bsms-demo-billing-history.csv";a.click();URL.revokeObjectURL(url);toast("Billing export ready","Downloaded the current sample billing ledger.");
-}
-function refreshBillingPreview() {
-  const p=currentPerson(),root=$("#proBillingPreview");if(!root)return;
-  const metrics=root.querySelectorAll(".pro-billing-metrics > div b");
-  if(metrics[0])metrics[0].innerHTML=state.usage.proCycle+' <small>/ '+state.limits.included+'</small>';
-  if(metrics[1])metrics[1].textContent=state.usage.extra;
-  if(metrics[2])metrics[2].textContent=money(p.balance);
-  if(metrics[3])metrics[3].textContent=money(state.limits.price);
-  const rows=root.querySelectorAll(".limit-row");
-  if(rows[0]){rows[0].querySelector("span").textContent=state.usage.proCycle+" / "+state.limits.included;rows[0].querySelector(".progress i").style.width=Math.min(100,state.usage.proCycle/state.limits.included*100)+"%";}
-  if(rows[1]){rows[1].querySelector("span").textContent=state.usage.totalCycle+" / "+state.limits.max;rows[1].querySelector(".progress i").style.width=Math.min(100,state.usage.totalCycle/state.limits.max*100)+"%";}
-  const body=root.querySelector("table tbody");if(body){const items=state.ledger.filter(x=>x.developer===p.handle);body.innerHTML=items.map(x=>'<tr><td>'+esc(x.date)+'</td><td>'+esc(x.type)+'</td><td>'+esc(x.branch)+'</td><td>'+(x.amount<0?"−":"")+money(Math.abs(x.amount))+'</td><td><span class="table-status">'+esc(x.status.toUpperCase())+'</span></td></tr>').join("")||'<tr><td colspan="5">No Pro billing activity yet.</td></tr>';}
-  const grace=root.querySelector(".admin-warning span");if(grace)grace.textContent="Demo state: "+(p.balance>0?"payment due. ":"paid. ")+"Grace period ends "+state.usage.graceEnd+". Existing websites and history remain available.";
-}
-function showPlanView(view) {
-  state.planView=view;
-  $$("[data-plan-view]").forEach(b=>b.classList.toggle("active",b.dataset.planView===view));
-  const pro=view==="pro";
-  $("#proBillingPreview").hidden=!pro;
-  if(pro)refreshBillingPreview();$(".billing-overview").hidden=pro;
-  ["#planGrid","#billingHistoryHeading","#basicBillingHistory"].forEach(sel=>{const el=$(sel);if(el)el.hidden=pro;});
-  $("#planComparisonHeading h2").textContent = pro ? "Pro billing preview" : "Plan comparison";
-  $("#planComparisonHeading p").textContent = pro ? "Sample Pro cycle, charges, and payment state." : "Illustrative plan details for the proposed Dev Portal.";
-}
-function showUpgrade() {
-  modal("Upgrade to Pro","Use a demo-only verification value. Never enter your real BSMS Web password here.",'<div class="upgrade-summary"><div class="pro-price">$0.10 <small>per additional deployment</small></div><ul><li>20 included deployments per billing cycle</li><li>$0.10 per additional deployment</li><li>200 total deployments maximum per cycle</li><li>Basic rolling limits still apply</li><li>Billing cycle renews on the 21st</li></ul></div><label class="demo-password-label">Demo verification value<input id="demoVerify" type="text" placeholder="Enter any sample value" autocomplete="off"></label><div class="modal-callout neutral-callout">This is not connected to authentication. Enter any non-empty sample value to preview the confirmation state.</div>',"Continue",() => {
-    const val=$("#demoVerify").value.trim();if(!val){toast("Enter a demo value","This field is required only to preview the flow.");return;}
-    modal("Pro request ready","The sample verification step passed. Activate Pro in this preview to explore the Pro experience.",'<div class="modal-callout neutral-callout">This changes only the local sample account in this browser session. No billing or account service is contacted.</div>',"Activate Pro preview",() => {state.plan="Pro";currentPerson().plan="Pro";state.usage.proCycle=18;state.usage.totalCycle=25;state.usage.extra=7;state.usage.balance=0.70;currentPerson().balance=0.70;$("#page-profile .status-pill").textContent="PRO PLAN";$(".profile-copy small").textContent="Pro developer";audit("Pro plan activated in demo");closeModal();showPlanView("pro");toast("Pro preview activated","The sample account now uses Pro rules.");},{icon:"check-circle"});
-  },{icon:"shield-check"});
-}
-function editProfile() {
-  const p=currentPerson();
-  modal("Edit developer profile","Update the sample profile fields. Changes remain local to this preview.",'<form id="profileForm" class="demo-form"><label>Display name<input name="name" value="' + esc(p.name) + '" required></label><label>Username<input name="handle" value="' + esc(p.handle) + '" required></label><label>Display role<select name="role"><option ' + (p.role==="Developer"?"selected":"") + '>Developer</option><option ' + (p.role==="Moderator"?"selected":"") + '>Moderator</option><option ' + (p.role==="Administrator"?"selected":"") + '>Administrator</option></select></label></form>',"Save changes",() => {
-    const f=$("#profileForm");if(!f.reportValidity())return;
-    p.name=f.elements.name.value.trim();p.handle=f.elements.handle.value.trim().startsWith("@")?f.elements.handle.value.trim():"@"+f.elements.handle.value.trim();p.role=f.elements.role.value;p.initials=p.name.split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase();state.profileHandle=p.handle;
-    $("#page-profile h2").textContent=p.name;$("#page-profile .profile-card p").textContent=p.handle+" · "+p.role;$(".profile-copy b").textContent=p.name;$(".profile-copy small").textContent=p.role;audit("Developer profile updated");closeModal();toast("Profile updated","The sample profile was updated locally.");
-  },{icon:"person"});
-}
-function adminAction(action) {
-  if (action.startsWith("branch-toggle:")) {
-    const name=action.slice(14),b=state.branches.find(x=>x.name===name);if(!b)return;
-    b.enabled=b.enabled===false;b.status=b.enabled?"Ready":"Blocked";audit((b.enabled?"Branch enabled · ":"Branch disabled · ")+b.name);renderAdmin();renderBranches();toast(b.enabled?"Branch enabled":"Branch disabled","Sample branch deployment access updated.");return;
-  }
-  if (action.startsWith("branch-remove:")) {
-    const name=action.slice(14),b=state.branches.find(x=>x.name===name);if(!b)return;
-    modal("Remove "+name+"?","Remove this branch from the Dev Portal's sample assignments. Deployment history remains.",'<div class="modal-callout neutral-callout">This does not delete the GitHub branch or website.</div>',"Remove branch",()=>{state.branches=state.branches.filter(x=>x.name!==name);state.people.forEach(p=>p.branches=p.branches.filter(x=>x!==name));audit("Branch removed from portal · "+name);closeModal();renderAdmin();renderBranches();toast("Branch removed","Portal mapping removed; history retained.");},{icon:"trash"});return;
-  }
-  if (action === "add-developer") {
-     modal("Add developer","Create a sample developer record. No BSMS Web account is created.",'<form id="addDeveloperForm" class="demo-form"><label>Full name<input name="name" required></label><label>Username<input name="handle" placeholder="@username" required></label></form>',"Add developer",() => {
-      const f=$("#addDeveloperForm");if(!f.reportValidity())return;const name=f.elements.name.value.trim(),handle=f.elements.handle.value.trim().startsWith("@")?f.elements.handle.value.trim():"@"+f.elements.handle.value.trim();
-      if(state.people.some(p=>p.handle.toLowerCase()===handle.toLowerCase())){toast("Username already exists","Choose a unique sample username.");return;}
-       state.people.push({initials:name.split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase(),name,handle,role:"Developer",branches:[],total:0,success:0,prs:0,enabled:true,usageEvents:[]});audit("Developer added · "+handle);closeModal();renderAdmin();toast("Developer added","A sample developer record was created with separate usage counters.");
-    },{icon:"person-add"});
-  } else if (action === "add-branch") {
-    modal("Add branch","Add a sample branch and its preview destination.",'<form id="addBranchForm" class="demo-form"><label>Branch name<input name="name" placeholder="dev4" required></label><label>Purpose<input name="purpose" required></label><label>Preview hostname<input name="url" placeholder="dev4.bsms-web.com" required></label></form>',"Add branch",() => {
-      const f=$("#addBranchForm");if(!f.reportValidity())return;const name=f.elements.name.value.trim();if(state.branches.some(b=>b.name===name)){toast("Branch exists","Choose another branch name.");return;}
-      state.branches.push({name,purpose:f.elements.purpose.value.trim(),sha:"d9e5a12",message:"Initial demo commit",last:"Not deployed",status:"Ready",enabled:true,assignees:[],url:f.elements.url.value.trim()});audit("Branch created · "+name);closeModal();renderAdmin();renderBranches();toast("Branch added","Sample branch created locally.");
-    },{icon:"git-branch"});
-  } else if (action.startsWith("developer:")) {
-    const p=state.people.find(x=>x.handle===action.slice(10));if(!p)return;
+  "use strict";
 
-     modal("Manage "+p.name,"Change sample access and assigned branches. Usage limits are defaulted for everyone, but tracked separately for each developer.",'<form id="manageDeveloperForm" class="demo-form"><label>Access<select name="enabled"><option value="true" '+(p.enabled?"selected":"")+'>Enabled</option><option value="false" '+(!p.enabled?"selected":"")+'>Disabled</option></select></label><fieldset><legend>Assigned branches</legend>'+state.branches.map(b=>'<label class="check-row"><input type="checkbox" name="branches" value="'+esc(b.name)+'" '+(p.branches.includes(b.name)?"checked":"")+'> '+esc(b.name)+'</label>').join("")+'</fieldset></form>',"Save developer",() => {
-       const f=$("#manageDeveloperForm");p.enabled=f.elements.enabled.value==="true";p.branches=Array.from(f.querySelectorAll('input[name="branches"]:checked')).map(x=>x.value);state.branches.forEach(b=>{b.assignees=b.assignees.filter(h=>h!==p.handle);if(p.branches.includes(b.name))b.assignees.push(p.handle);});audit("Developer access updated · "+p.handle);closeModal();renderAdmin();toast("Developer updated","Access and branch assignments changed in demo data.");
-    },{icon:"person"});
-  } else if (action.startsWith("branch:")) {
-    const b=state.branches.find(x=>x.name===action.slice(7));if(!b)return;
-    modal("Edit "+b.name,"Change the branch destination and developer assignments.",'<form id="manageBranchForm" class="demo-form"><label>Purpose<input name="purpose" value="'+esc(b.purpose)+'" required></label><label>Preview hostname<input name="url" value="'+esc(b.url)+'" required></label><label>Deployment availability<select name="enabled"><option value="true" '+(b.enabled!==false?"selected":"")+ '>Enabled</option><option value="false" '+(b.enabled===false?"selected":"")+ '>Disabled</option></select></label><fieldset><legend>Assigned developers</legend>'+state.people.map(p=>'<label class="check-row"><input type="checkbox" name="assignees" value="'+esc(p.handle)+'" '+(b.assignees.includes(p.handle)?"checked":"")+'> '+esc(p.name)+'</label>').join("")+'</fieldset></form>',"Save branch",() => {
-      const f=$("#manageBranchForm");if(!f.reportValidity())return;b.purpose=f.elements.purpose.value.trim();b.url=f.elements.url.value.trim();b.enabled=f.elements.enabled.value==="true";b.status=b.enabled?"Ready":"Blocked";b.assignees=Array.from(f.querySelectorAll('input[name="assignees"]:checked')).map(x=>x.value);state.people.forEach(p=>{p.branches=p.branches.filter(n=>n!==b.name);if(b.assignees.includes(p.handle))p.branches.push(b.name);});audit("Branch mapping updated · "+b.name);closeModal();renderAdmin();renderBranches();toast("Branch updated","Sample branch mapping saved.");
-    },{icon:"git-branch"});
-  } else if (action.startsWith("deployment:")) deploymentDetail(action.slice(11));
-  else if (action === "edit-plans") {
-    modal("Plan configuration","Adjust the sample limits and Pro pricing.",'<form id="planForm" class="demo-form"><label>Basic hourly limit<input type="number" min="1" name="hourly" value="'+state.limits.hourly+'"></label><label>Basic daily limit<input type="number" min="1" name="daily" value="'+state.limits.daily+'"></label><label>Basic weekly limit<input type="number" min="1" name="weekly" value="'+state.limits.weekly+'"></label><label>Pro included deployments<input type="number" min="0" name="included" value="'+state.limits.included+'"></label><label>Pro cycle maximum<input type="number" min="1" name="max" value="'+state.limits.max+'"></label><label>Extra deployment price ($)<input type="number" min="0" step="0.01" name="price" value="'+state.limits.price.toFixed(2)+'"></label><label>Warning threshold (%)<input type="number" min="1" max="100" name="warning" value="'+state.limits.warning+'"></label></form>',"Save configuration",() => {
-      const f=$("#planForm");if(!f.reportValidity())return;["hourly","daily","weekly","included","max","price","warning"].forEach(k=>state.limits[k]=Number(f.elements[k].value));audit("Global plan settings updated");closeModal();renderAdmin();updateUsage();toast("Plan settings saved","Sample configuration updated.");
-    },{icon:"gear"});
-  } else if (action === "record-payment" || action === "grace-period" || action.startsWith("billing:")) {
-    const p=action.startsWith("billing:")?state.people.find(x=>x.handle===action.slice(8)):state.people.find(x=>x.plan==="Pro");
-    if(!p)return;
-    if(action==="grace-period"){
-      modal("Manage grace period","Set a sample grace-period date or suspend Pro deployment access.",'<form id="graceForm" class="demo-form"><label>Grace-period end<input type="date" name="end" value="'+state.usage.graceEnd+'"></label><label class="check-row"><input type="checkbox" name="suspended" '+(state.usage.suspended?"checked":"")+'> Suspend Pro deployments</label></form>',"Save grace period",() => {const f=$("#graceForm");state.usage.graceEnd=f.elements.end.value;state.usage.suspended=f.elements.suspended.checked;audit("Pro grace period updated");closeModal();renderAdmin();toast("Grace period saved","Sample billing restrictions updated.");},{icon:"clock"});
-    } else {
-      modal("Record payment · "+p.name,"Record a full or partial manual payment in the sample ledger.",'<div class="modal-data"><div><span>Current balance</span><b>'+money(p.balance)+'</b></div></div><form id="paymentForm" class="demo-form"><label>Payment amount ($)<input name="amount" type="number" min="0.01" step="0.01" max="'+Math.max(0.01,p.balance||10)+'" value="'+(p.balance||0.70).toFixed(2)+'" required></label><label>Reference / note<input name="note" placeholder="Manual payment reference"></label></form>',"Record payment",() => {const f=$("#paymentForm");if(!f.reportValidity())return;const amount=Number(f.elements.amount.value);if(amount<=0)return;p.balance=Math.max(0,p.balance-amount);state.ledger.unshift({date:new Date().toLocaleDateString("en-US"),developer:p.handle,type:"Manual payment",branch:"—",amount:-amount,status:p.balance===0?"Paid":"Partial",note:f.elements.note.value.trim()});if(p.handle===state.profileHandle)state.usage.balance=p.balance;audit("Manual payment recorded · "+p.handle+" · "+money(amount));closeModal();renderAdmin();toast("Payment recorded","Sample balance is now "+money(p.balance)+".");},{icon:"credit-card"});
-    }
-  } else if (action === "permissions") {
-    modal("Permission matrix","Review and adjust simulated role capabilities.",'<div class="permission-grid"><div><b>Capability</b><b>Developer</b><b>Moderator</b><b>Admin</b></div>'+["Deploy assigned branches","View developer profiles","Manage branch assignments","Manage developer access","Change global limits","View audit log"].map((x,i)=>'<div><span>'+x+'</span>'+[0,1,2].map(j=>'<label><input type="checkbox" '+((j===0&&i<2)||(j===1&&i<2)||(j===2)?"checked":"")+'></label>').join("")+'</div>').join("")+'</div><div class="modal-callout neutral-callout">Permission edits are preview-only and do not change real account roles.</div>',"Save matrix",() => {audit("Permission matrix preview saved");closeModal();toast("Permission matrix saved","Demo-only permission state.");},{icon:"shield-lock"});
-  }
-}
-function showSettings(key="general") {
-  const sets = {
-    general:["General preferences","Customize how the Developer Portal behaves.",[["deploymentNotifications","Deployment notifications","Show a notification when a deployment changes status."],["reducedMotion","Reduced motion","Reduce interface movement and animated transitions."],["compactTables","Compact tables","Use denser rows in deployment tables."]]],
-    notifications:["Notification preferences","Choose which events appear in your portal.",[["success","Deployment succeeded","Notify when a deployment becomes ready."],["failure","Deployment failed","Notify when a deployment fails."],["branch","Branch assignment changes","Notify when an administrator changes branch access."],["billing","Billing reminders","Notify about plan and billing events."]]],
-    security:["Security & sessions","Review account security preferences.",[["loginAlerts","Login alerts","Show an alert when a new session is detected."]]]
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+  const oct = (name) => `<svg class="oct" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
+  const esc = (value) =>
+    String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  /* ------------------------------------------------------------------ state */
+
+  const state = {
+    user: { name: "Leo Placencia", handle: "@leo", initials: "LP", email: "leo@bsms-web.com", method: "password" },
+    limits: { hourly: 3, daily: 10, weekly: 25 },
+    usage: { hourly: 1, daily: 4, weekly: 12 },
+    resets: { hourly: "Frees up 5:20 PM", daily: "Frees up 11:30 PM", weekly: "Frees up Mon 9:00 AM" },
+    branches: [
+      {
+        name: "dev1",
+        purpose: "Feature development",
+        sha: "a91b2c3",
+        message: "Refine account dashboard interactions",
+        last: "Today, 4:18 PM",
+        host: "dev1.bsms-web.com"
+      },
+      {
+        name: "dev2",
+        purpose: "Experimental interface work",
+        sha: "b72d91e",
+        message: "Improve experimental interface components",
+        last: "Yesterday, 8:42 PM",
+        host: "dev2.bsms-web.com"
+      },
+      {
+        name: "dev8",
+        purpose: "Developer portal",
+        sha: "c84a8bc",
+        message: "Rebuild the developer portal from scratch",
+        last: "Yesterday, 3:05 PM",
+        host: "dev8.bsms-web.com"
+      }
+    ],
+    deployments: [
+      { id: 8, status: "ready", branch: "dev1", sha: "8f31c2a", message: "Add account dashboard refinements", env: "Preview", created: "Today, 4:18 PM", duration: "42s", author: "Leo Placencia" },
+      { id: 7, status: "ready", branch: "dev2", sha: "3bd921e", message: "Update experimental UI components", env: "Preview", created: "Yesterday, 8:42 PM", duration: "38s", author: "Maya Rivera" },
+      { id: 6, status: "ready", branch: "dev8", sha: "f04a8bc", message: "Rebuild the developer portal layout", env: "Preview", created: "Yesterday, 3:05 PM", duration: "51s", author: "Leo Placencia" },
+      { id: 5, status: "failed", branch: "dev1", sha: "a42bc19", message: "Adjust navigation spacing", env: "Preview", created: "Nov 19, 2:11 PM", duration: "Failed", author: "Leo Placencia" },
+      { id: 4, status: "ready", branch: "dev8", sha: "e2b6f11", message: "Initial portal shell", env: "Preview", created: "Nov 18, 4:07 PM", duration: "48s", author: "Leo Placencia" },
+      { id: 3, status: "canceled", branch: "dev2", sha: "c91e3d0", message: "Polish game cards", env: "Preview", created: "Nov 18, 11:02 AM", duration: "12s", author: "Aiden Patel" },
+      { id: 2, status: "ready", branch: "dev1", sha: "9c20da1", message: "Fix account panel overflow", env: "Preview", created: "Nov 17, 1:52 PM", duration: "44s", author: "Maya Rivera" },
+      { id: 1, status: "ready", branch: "dev2", sha: "7a13cc8", message: "Add responsive game grid", env: "Preview", created: "Nov 16, 11:19 AM", duration: "39s", author: "Aiden Patel" }
+    ],
+    query: "",
+    nextId: 9
   };
-  const d=sets[key]||sets.general;
-  $("#settingsContent").innerHTML="<h2>"+d[0]+"</h2><p>"+d[1]+"</p>"+d[2].map(x=>'<div class="setting-row"><div><b>'+x[1]+'</b><small>'+x[2]+'</small></div><label class="switch"><input type="checkbox" data-setting="'+x[0]+'" '+(state.settings[x[0]]?"checked":"")+'><span></span></label></div>').join("")+'<button class="button primary" id="saveSettings">Save preferences</button>';
-  $("#saveSettings").onclick=()=>{ $$("[data-setting]").forEach(i=>state.settings[i.dataset.setting]=i.checked);document.body.classList.toggle("reduce-motion",state.settings.reducedMotion);document.body.classList.toggle("compact-tables",state.settings.compactTables);toast("Preferences saved","Your sample preferences were updated."); };
-}
-function notifications() {
-  const pop=$("#notificationPopover");pop.classList.toggle("open");
-  if(pop.classList.contains("open")) {
-    const items=state.notices.map((n,i)=>'<div class="notification-item"><span class="notice-dot '+(n.read?"muted-dot":"")+'"></span><div><b>'+esc(n.title)+'</b><small>'+esc(n.detail)+'</small></div></div>').join("");
-    pop.innerHTML='<div class="popover-head"><b>Notifications</b><button id="markRead">Mark all read</button></div>'+(items||'<div class="empty-state">No notifications.</div>')+'<div class="popover-foot">You are up to date</div>';
+
+  const deployView = { status: "all", branch: "all" };
+
+  /* ------------------------------------------------------------------ helpers */
+
+  const STATUS = {
+    ready: { label: "Ready", icon: "check", cls: "ready" },
+    failed: { label: "Failed", icon: "x-circle", cls: "failed" },
+    canceled: { label: "Canceled", icon: "stop", cls: "canceled" },
+    building: { label: "Building", icon: "clock", cls: "building" }
+  };
+
+  const pill = (status) => {
+    const meta = STATUS[status] || STATUS.canceled;
+    return `<span class="pill ${meta.cls}">${oct(meta.icon)}${meta.label}</span>`;
+  };
+
+  const branchByName = (name) => state.branches.find((b) => b.name === name);
+  const branchDeployments = (name) => state.deployments.filter((d) => d.branch === name).length;
+
+  const successRate = () => {
+    const finished = state.deployments.filter((d) => d.status === "ready" || d.status === "failed");
+    if (!finished.length) return 0;
+    return Math.round((finished.filter((d) => d.status === "ready").length / finished.length) * 100);
+  };
+
+  const limitRows = () =>
+    ["hourly", "daily", "weekly"]
+      .map((key) => {
+        const used = state.usage[key];
+        const max = state.limits[key];
+        const pct = Math.min(100, (used / max) * 100);
+        const tone = used >= max ? "blocked" : pct >= 80 ? "warning" : "";
+        const label = key.charAt(0).toUpperCase() + key.slice(1);
+        return `
+          <div class="limit">
+            <div class="limit-label"><b>${label} limit</b><span>${used} / ${max}</span></div>
+            <div class="limit-track"><div class="limit-fill ${tone}" style="width:${pct}%"></div></div>
+          </div>`;
+      })
+      .join("");
+
+  /* ------------------------------------------------------------------ rendering */
+
+  function renderStats() {
+    $("#statBranches").textContent = String(state.branches.length).padStart(2, "0");
+    $("#statWeekly").innerHTML = `${state.usage.weekly}<small>/${state.limits.weekly}</small>`;
+    $("#statSuccess").innerHTML = `${successRate()}<small>%</small>`;
   }
-}
-function signOutPreview() {
-  $("#loginPreview").classList.add("open");$("#loginPreview").setAttribute("aria-hidden","false");
-}
-function bindEvents() {
-  document.addEventListener("click", e => {
-    const heat=e.target.closest("[data-heat-day]");if(heat){const day=Number(heat.dataset.heatDay),kind=heat.dataset.heatKind,count=(day*7)%9;modal(kind==="deployment"?"Deployment activity":"GitHub contribution activity","Sample calendar activity · day "+day,'<div class="modal-data"><div><span>Activity type</span><b>'+(kind==="deployment"?"Deployments":"Commits and pull requests")+'</b></div><div><span>Activity count</span><b>'+count+'</b></div><div><span>Period</span><b>Sample 182-day calendar</b></div><div><span>Branches</span><b>'+(count?"dev1, dev2":"No branch activity") +'</b></div></div><div class="modal-callout neutral-callout">Illustrative data only. Live GitHub contribution metrics require the repository integration.</div>',"Close",closeModal,{icon:"calendar"});return;}
-    const page=e.target.closest("[data-page]");if(page){e.preventDefault();go(page.dataset.page);return;}
-    const close=e.target.closest("[data-close]");if(close){closeModal();return;}
-    const dismiss=e.target.closest("[data-dismiss]");if(dismiss){$("#"+dismiss.dataset.dismiss)?.remove();return;}
-    const deployBtn=e.target.closest("[data-branch].deploy-open");if(deployBtn){deploy(deployBtn.dataset.branch);return;}
-    const detail=e.target.closest("[data-branch-details],.branch-details");if(detail){openBranch(detail.dataset.branchDetails||detail.dataset.branch);return;}
-    const deployRow=e.target.closest("[data-deploy]");if(deployRow){deploy(deployRow.dataset.deploy);return;}
-    const person=e.target.closest("[data-person]");if(person){showPerson(person.dataset.person);return;}
-    const dep=e.target.closest("[data-deployment-detail],[data-detail]");if(dep){deploymentDetail(dep.dataset.deploymentDetail||dep.dataset.detail);return;}
-    const tab=e.target.closest("[data-filter]");if(tab){state.deploymentFilter=tab.dataset.filter;renderDeployments();return;}
-    const admin=e.target.closest("[data-admin]");if(admin){state.adminTab=admin.dataset.admin;renderAdmin();return;}
-    const adminAct=e.target.closest("[data-admin-action]");if(adminAct){adminAction(adminAct.dataset.adminAction);return;}
-    const settings=e.target.closest("[data-settings]");if(settings){$$("[data-settings]").forEach(x=>x.classList.toggle("active",x===settings));showSettings(settings.dataset.settings);return;}
-    if(e.target.closest("#notificationsBtn")){notifications();return;}
-    if(e.target.closest("#markRead")){state.notices.forEach(n=>n.read=true);$("#notificationPopover").classList.remove("open");toast("Notifications marked read","All sample notifications are marked as read.");return;}
-    if(e.target.closest("#branchRefresh")){renderBranches();toast("Branches refreshed","Sample branch data is up to date.");return;}
-    if(e.target.closest("#exportDeployments")){exportCSV();return;}
-    if(e.target.closest("#editProfile")){editProfile();return;}
-    if(e.target.closest("#showLogin")){signOutPreview();return;}
-    if(e.target.closest("#previewSignIn")){const fields=$("#loginPreview input");if(fields.some(x=>!x.value.trim())){toast("Complete both fields","The preview sign-in requires a sample username and password.");return;}$("#loginPreview").classList.remove("open");$("#loginPreview").setAttribute("aria-hidden","true");toast("Preview session","Sample sign-in completed. No credentials were checked.");return;}
-    if(e.target.closest("#closeFailure")){closeModal();return;}
+
+  function renderBranches() {
+    const grid = $("#branchGrid");
+    const query = state.query.trim().toLowerCase();
+    const list = state.branches.filter((b) => `${b.name} ${b.purpose}`.toLowerCase().includes(query));
+
+    if (!list.length) {
+      grid.innerHTML = `<div class="empty-state">No branch matches “${esc(state.query)}”.</div>`;
+      return;
+    }
+
+    grid.innerHTML = list
+      .map(
+        (b) => `
+        <article class="branch-card">
+          <div class="branch-top">
+            <span class="icon-badge">${oct("branch")}</span>
+            ${pill("ready")}
+          </div>
+          <h3>${esc(b.name)}</h3>
+          <p class="branch-purpose">${esc(b.purpose)}</p>
+          <div class="branch-commit">
+            ${oct("commit")}<code>${esc(b.sha)}</code><span>${esc(b.message)}</span>
+          </div>
+          <dl class="branch-meta">
+            <div><dt>Last deploy</dt><dd>${esc(b.last)}</dd></div>
+            <div><dt>Preview site</dt><dd><a href="https://${esc(b.host)}" target="_blank" rel="noopener noreferrer">${esc(b.host)}</a></dd></div>
+          </dl>
+          <div class="branch-actions">
+            <button class="btn-cinematic small" type="button" data-deploy="${esc(b.name)}">
+              Deploy ${oct("rocket")}
+            </button>
+            <button class="btn sec small" type="button" data-history="${esc(b.name)}">
+              ${oct("history")} View history <span class="count">${branchDeployments(b.name)}</span>
+            </button>
+            <a class="icon-link" href="https://github.com/BSMS-Web-App/web/tree/${encodeURIComponent(b.name)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(b.name)} on GitHub" title="Open ${esc(b.name)} on GitHub">
+              ${oct("github")}
+            </a>
+          </div>
+        </article>`
+      )
+      .join("");
+  }
+
+  function limitTile(key) {
+    const used = state.usage[key];
+    const max = state.limits[key];
+    const pct = Math.min(100, (used / max) * 100);
+    const tone = used >= max ? "blocked" : pct >= 80 ? "warning" : "";
+    const label = key.charAt(0).toUpperCase() + key.slice(1);
+    return `
+      <div class="limit-tile">
+        <div class="limit-tile-top">
+          <span>${label}</span>
+          <strong>${used}<small>/${max}</small></strong>
+        </div>
+        <div class="limit-track"><div class="limit-fill ${tone}" style="width:${pct}%"></div></div>
+        <span class="limit-reset">${used >= max ? "Window full" : esc(state.resets[key])}</span>
+      </div>`;
+  }
+
+  function renderLimits() {
+    const weeklyTone = state.usage.weekly >= state.limits.weekly ? "failed" : "ready";
+    $("#limitsCard").innerHTML = `
+      <div class="limit-head">
+        <div>
+          <b>This developer account</b>
+          <span>Rolling windows · separate from every other developer</span>
+        </div>
+        <span class="pill ${weeklyTone}">${oct("rocket")}${state.usage.weekly} of ${state.limits.weekly} used this week</span>
+      </div>
+      <div class="limit-grid">
+        ${["hourly", "daily", "weekly"].map(limitTile).join("")}
+      </div>
+      <p class="limit-note">
+        An attempt uses allowance even if the build later fails. A slot comes back automatically
+        when the oldest attempt leaves the window.
+      </p>`;
+  }
+
+  function renderAll() {
+    renderStats();
+    renderBranches();
+    renderLimits();
+  }
+
+  /* ------------------------------------------------------------------ login */
+
+  const loginForm = $("#loginForm");
+  const emailInput = $("#loginEmail");
+  const passwordInput = $("#loginPassword");
+  const submitButton = $("#loginSubmit");
+  const errorBox = $("#loginError");
+
+  function showError(message) {
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+  }
+
+  function clearError() {
+    errorBox.textContent = "";
+    errorBox.hidden = true;
+  }
+
+  function signedIn(email, method) {
+    const local = email.split("@")[0] || "developer";
+    state.user.email = email;
+    state.user.handle = `@${local}`;
+    state.user.method = method;
+
+    document.body.classList.add("authed");
+    window.scrollTo(0, 0);
+    renderAll();
+
+    const hint = method === "github" ? "Signed in with GitHub (sample session)." : "Sample session — nothing was sent anywhere.";
+    toast(`Signed in as ${state.user.name}`, hint);
+  }
+
+  function setBusy(button, busy, label) {
+    button.disabled = busy;
+    if (!button.dataset.idle) button.dataset.idle = button.innerHTML;
+    button.innerHTML = busy ? label : button.dataset.idle;
+  }
+
+  loginForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const email = emailInput.value.trim();
+    const password = passwordInput.value;
+
+    if (!email) return showError("Enter your developer email.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showError("That email address does not look right.");
+    if (password.length < 4) return showError("Your password must be at least 4 characters.");
+
+    clearError();
+    setBusy(submitButton, true, "Signing in…");
+    window.setTimeout(() => {
+      setBusy(submitButton, false);
+      passwordInput.value = "";
+      signedIn(email, "password");
+    }, 650);
   });
-  document.addEventListener("input",e=>{
-    if(e.target.id==="branchSearch")renderBranches(e.target.value);
-    if(e.target.id==="deploymentSearch")renderDeployments();
-    if(e.target.id==="developerSearch")renderPeople(e.target.value);
+
+  $("#githubLogin").addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    clearError();
+    setBusy(button, true, "Waiting for GitHub…");
+    window.setTimeout(() => {
+      setBusy(button, false);
+      emailInput.value = "leo@bsms-web.com";
+      signedIn("leo@bsms-web.com", "github");
+    }, 900);
   });
-  document.addEventListener("change",e=>{
-    if(e.target.id==="adminDeploymentFilter"){state.adminDeploymentFilter=e.target.value;renderAdmin();}
-    if(e.target.matches("#page-branches .select")){state.branchFilter=e.target.value==="Ready"?"ready":e.target.value==="Deployment blocked"?"blocked":"all";renderBranches();}
-    if(e.target.matches("#page-directory .select"))renderPeople();
+
+  $("#togglePassword").addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    const showing = passwordInput.type === "text";
+    passwordInput.type = showing ? "password" : "text";
+    button.setAttribute("aria-pressed", String(!showing));
+    button.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+    button.innerHTML = oct(showing ? "eye" : "eye-closed");
+    passwordInput.focus();
   });
-  document.addEventListener("keydown",e=>{
-    if(e.key==="Escape"){closeModal();$("#notificationPopover")?.classList.remove("open");}
-    if((e.key==="Enter"||e.key===" ")&&e.target.matches("[data-person]")){e.preventDefault();showPerson(e.target.dataset.person);}
+
+  $("#userButton").addEventListener("click", () => {
+    openModal({
+      eyebrow: "SIGNED IN",
+      title: state.user.name,
+      desc: `${state.user.email} · ${state.user.handle}`,
+      icon: "person",
+      body: `
+        <div class="modal-data">
+          <div><span>Developer</span><b>${esc(state.user.name)}</b></div>
+          <div><span>Email</span><b>${esc(state.user.email)}</b></div>
+          <div><span>Organisation</span><b>BSMS-Web-App</b></div>
+          <div><span>Role</span><b>Developer</b></div>
+          <div><span>Sign-in method</span><b>${state.user.method === "github" ? "GitHub" : "Email and password"}</b></div>
+        </div>
+        <p class="limit-note">Prototype session. Nothing is stored, and signing out only returns you to the sample sign-in screen.</p>`,
+      actions: [
+        { label: "Close", onClick: closeModal },
+        { label: `${oct("sign-out")} Sign out`, primary: true, onClick: signOut }
+      ]
+    });
   });
-  $("#modalBackdrop").addEventListener("click",e=>{if(e.target.id==="modalBackdrop")closeModal();});
-  document.addEventListener("click",e=>{if(!e.target.closest("#notificationPopover")&&!e.target.closest("#notificationsBtn"))$("#notificationPopover").classList.remove("open");});
-}
-function initialize() {
-  // Keep the preview's sample identity and all interactive state isolated from live services.
-  const me=currentPerson();
-  $("#page-profile h2").textContent=me.name;$("#page-profile .profile-card p").textContent=me.handle+" · "+me.role;
-  $(".profile-copy b").textContent=me.name;$(".profile-copy small").textContent=me.role;
-  $$(".branch-card").forEach(card=>{
-    const name=card.querySelector("h3")?.textContent.trim(),b=state.branches.find(x=>x.name===name);if(!b)return;
-    card.querySelector(".branch-meta code").textContent=b.sha;card.querySelector(".branch-meta b").textContent=b.last;
-    const links=card.querySelectorAll(".branch-links a");if(links[0])links[0].href="https://github.com/BSMS-Web-App/web/tree/"+encodeURIComponent(name);if(links[1])links[1].href="https://"+b.url;
+
+  function signOut() {
+    closeModal();
+    document.body.classList.remove("authed");
+    loginForm.reset();
+    emailInput.value = "leo@bsms-web.com";
+    passwordInput.value = "";
+    passwordInput.type = "password";
+    clearError();
+    setBusy(submitButton, false);
+    window.scrollTo(0, 0);
+    toast("Signed out", "Prototype session cleared.");
+    emailInput.focus({ preventScroll: true });
+  }
+
+  $("#forgotPassword").addEventListener("click", () => {
+    openModal({
+      eyebrow: "ACCOUNT RECOVERY",
+      title: "Password help",
+      desc: "This prototype has no account service, so there is nothing to reset.",
+      icon: "key",
+      body: `
+        <div class="modal-data">
+          <div><span>Step 1</span><b>Ask a BSMS-Web-App organisation owner</b></div>
+          <div><span>Step 2</span><b>They send you a new sign-in link</b></div>
+          <div><span>Step 3</span><b>Sign in and change your password</b></div>
+        </div>
+        <p class="limit-note">On the prototype sign-in screen, any password of four characters or more works.</p>`,
+      actions: [{ label: "Got it", primary: true, onClick: closeModal }]
+    });
   });
-  const branchFilter=$("#page-branches .select");if(branchFilter)branchFilter.setAttribute("aria-label","Filter branches by status");
-  $("#heatmap").innerHTML=Array.from({length:182},(_,i)=>'<i data-heat-day="'+(i+1)+'" data-heat-kind="deployment" title="Sample deployment activity · day '+(i+1)+'"></i>').join("");
-  $("#githubHeatmap").innerHTML=Array.from({length:182},(_,i)=>'<i data-heat-day="'+(i+1)+'" data-heat-kind="github" title="Sample GitHub activity · day '+(i+1)+'"></i>').join("");
-  renderBranches();renderDeployments();renderPeople();renderAdmin();updateUsage();showSettings("general");bindEvents();
-  document.body.classList.toggle("reduce-motion",state.settings.reducedMotion);
-}
-initialize();
+
+  /* ------------------------------------------------------------------ modal */
+
+  const modal = $("#modal");
+  const modalBody = $("#modalBody");
+  const modalActions = $("#modalActions");
+  const modalClose = $("#modalClose");
+  let closable = true;
+
+  function addAction(label, { primary = false, onClick } = {}) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = primary ? "btn-cinematic small" : "btn sec small";
+    button.innerHTML = label;
+    button.addEventListener("click", onClick);
+    modalActions.append(button);
+    return button;
+  }
+
+  function openModal({ eyebrow = "DEPLOYMENT", title, desc, icon = "shield", body = "", actions = [], dismissible = true, wide = false }) {
+    $("#modalEyebrow").textContent = eyebrow;
+    $("#modalTitle").textContent = title;
+    $("#modalDesc").textContent = desc;
+    $("#modalIcon").innerHTML = oct(icon);
+    modalBody.innerHTML = body;
+    modal.querySelector(".portal-modal").classList.toggle("wide", wide);
+
+    modalActions.innerHTML = "";
+    actions.forEach((action) => addAction(action.label, action));
+
+    closable = dismissible;
+    modalClose.hidden = !dismissible;
+    modal.classList.add("show");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    modal.querySelector(".portal-modal").scrollTop = 0;
+
+    const first = modalActions.querySelector("button");
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  function closeModal() {
+    if (!closable) return;
+    modal.classList.remove("show");
+    modal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+    modalActions.innerHTML = "";
+    closable = true;
+  }
+
+  modalClose.addEventListener("click", closeModal);
+  modal.addEventListener("click", (event) => {
+    if (event.target === modal) closeModal();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeModal();
+  });
+
+  /* ------------------------------------------------------------------ toast */
+
+  function toast(title, detail) {
+    const region = $("#toastRegion");
+    const node = document.createElement("div");
+    node.className = "toast";
+    node.innerHTML = `${oct("check")}<div><b>${esc(title)}</b><small>${esc(detail)}</small></div>`;
+    region.append(node);
+    window.setTimeout(() => node.remove(), 3800);
+  }
+
+  /* ------------------------------------------------------------------ deployment history */
+
+  function inBranch(d) {
+    return deployView.branch === "all" || d.branch === deployView.branch;
+  }
+
+  function statusCount(status) {
+    return state.deployments.filter((d) => inBranch(d) && (status === "all" || d.status === status)).length;
+  }
+
+  function deployRow(d) {
+    return `
+      <article class="deploy-row">
+        <div class="deploy-id">${pill(d.status)}<b>${esc(d.branch)}</b></div>
+        <div class="deploy-commit"><code>${esc(d.sha)}</code><span>${esc(d.message)}</span></div>
+        <div class="deploy-meta">
+          <span class="when">${oct("clock")}${esc(d.created)}</span>
+          <span>${esc(d.duration)}</span>
+          <span>${esc(d.env)}</span>
+        </div>
+        <button class="row-go" type="button" data-details="${d.id}" aria-label="Deployment details for ${esc(d.branch)}">
+          ${oct("chevron")}
+        </button>
+      </article>`;
+  }
+
+  function deployPanelHtml() {
+    const rows = state.deployments.filter(
+      (d) => inBranch(d) && (deployView.status === "all" || d.status === deployView.status)
+    );
+    const chips = [{ name: "all", label: "All branches" }].concat(state.branches.map((b) => ({ name: b.name, label: b.name })));
+
+    return `
+      <div class="deploy-toolbar">
+        <div class="branch-chips" role="group" aria-label="Filter deployments by branch">
+          ${chips
+            .map(
+              (c) => `<button type="button" class="chip ${deployView.branch === c.name ? "active" : ""}" data-branch-filter="${esc(c.name)}" aria-pressed="${deployView.branch === c.name}">${esc(c.label)}</button>`
+            )
+            .join("")}
+        </div>
+        <div class="filter-tabs" role="tablist" aria-label="Filter deployments by status">
+          ${["all", "ready", "failed", "canceled"]
+            .map(
+              (s) => `<button type="button" class="filter-tab ${deployView.status === s ? "active" : ""}" data-status-filter="${s}" role="tab" aria-selected="${deployView.status === s}">${s === "all" ? "All" : STATUS[s].label} <span class="count">${statusCount(s)}</span></button>`
+            )
+            .join("")}
+        </div>
+      </div>
+      <p class="deploy-count">
+        ${oct("history")} ${rows.length} ${rows.length === 1 ? "deployment" : "deployments"}${deployView.branch === "all" ? "" : ` on ${esc(deployView.branch)}`} · newest first
+      </p>
+      <div class="deploy-list">
+        ${
+          rows.length
+            ? rows.map(deployRow).join("")
+            : `<div class="empty-state">No deployments match these filters.<br><button type="button" class="btn sec small" data-clear-filters>Clear filters</button></div>`
+        }
+      </div>`;
+  }
+
+  function renderDeployPanel() {
+    const panel = $("#deployPanel");
+    if (!panel) return;
+    panel.innerHTML = deployPanelHtml();
+  }
+
+  function openDeployments(branch = "all") {
+    deployView.branch = branch;
+    deployView.status = "all";
+
+    openModal({
+      eyebrow: "RELEASE ACTIVITY",
+      title: branch === "all" ? "Recent deployments" : `History · ${branch}`,
+      desc:
+        branch === "all"
+          ? "Every preview build recorded for your account, newest first. Filter by branch or status, then open a build to read its output."
+          : `Every preview build recorded on ${branch}. Switch branch or status to widen the view.`,
+      icon: "history",
+      wide: true,
+      body: `<div id="deployPanel">${deployPanelHtml()}</div>`,
+      actions: [{ label: "Close", primary: true, onClick: closeModal }]
+    });
+  }
+
+  modalBody.addEventListener("click", (event) => {
+    const branchFilter = event.target.closest("[data-branch-filter]");
+    if (branchFilter) {
+      deployView.branch = branchFilter.dataset.branchFilter;
+      renderDeployPanel();
+      return;
+    }
+
+    const statusFilter = event.target.closest("[data-status-filter]");
+    if (statusFilter) {
+      deployView.status = statusFilter.dataset.statusFilter;
+      renderDeployPanel();
+      return;
+    }
+
+    if (event.target.closest("[data-clear-filters]")) {
+      deployView.branch = "all";
+      deployView.status = "all";
+      renderDeployPanel();
+      return;
+    }
+
+    const details = event.target.closest("[data-details]");
+    if (details) openDeployment(details.dataset.details);
+  });
+
+  /* ------------------------------------------------------------------ deploy guard */
+
+  function limitBody() {
+    return `
+      <div class="allowance">
+        <div class="allowance-title"><b>Your rolling allowance</b><span>Other developers are unaffected</span></div>
+        ${limitRows()}
+      </div>
+      <p class="limit-note">A new deployment becomes available when the oldest attempt leaves the window.</p>`;
+  }
+
+  function blockingReason(branch) {
+    const duplicate = state.deployments.find(
+      (d) => d.branch === branch.name && d.sha === branch.sha && d.status === "ready"
+    );
+    if (duplicate) {
+      return {
+        eyebrow: "DUPLICATE COMMIT",
+        title: "Already deployed",
+        desc: "This exact commit is already live on the branch's preview site.",
+        icon: "alert",
+        body: `
+          <div class="deploy-target">
+            <span class="icon-badge">${oct("branch")}</span>
+            <div><small>TARGET</small><b>${esc(branch.name)}</b><a href="https://${esc(branch.host)}" target="_blank" rel="noopener noreferrer">${esc(branch.host)}</a></div>
+          </div>
+          <div class="modal-data">
+            <div><span>Commit</span><b>${esc(branch.sha)}</b></div>
+            <div><span>Previous deployment</span><b>${esc(duplicate.created)}</b></div>
+            <div><span>Status</span><b>Ready</b></div>
+          </div>`,
+        actions: [{ label: "Close", primary: true, onClick: closeModal }]
+      };
+    }
+
+    const reached = ["hourly", "daily", "weekly"].find((key) => state.usage[key] >= state.limits[key]);
+    if (reached) {
+      return {
+        eyebrow: "LIMIT REACHED",
+        title: `${reached[0].toUpperCase() + reached.slice(1)} limit reached`,
+        desc: "Your own rolling window is full. It frees up on its own — nothing needs to be reset.",
+        icon: "clock",
+        body: limitBody(),
+        actions: [{ label: "Understood", primary: true, onClick: closeModal }]
+      };
+    }
+
+    return null;
+  }
+
+  /* ------------------------------------------------------------------ deploy flow */
+
+  const STAGES = ["Validating", "Queued", "Building", "Deploying", "Ready"];
+  let run = null;
+
+  function stageTrack(current) {
+    return `<div class="stage-track">${STAGES.map(
+      (stage, index) =>
+        `<div class="stage-step ${index < current ? "done" : index === current ? "current" : ""}"><i></i><span>${stage}</span></div>`
+    ).join("")}</div>`;
+  }
+
+  function reviewDeployment(branch) {
+    const blocked = blockingReason(branch);
+    if (blocked) {
+      openModal(blocked);
+      return;
+    }
+
+    openModal({
+      eyebrow: "DEPLOYMENT",
+      title: "Review deployment",
+      desc: `Send ${branch.name} to its preview site.`,
+      icon: "rocket",
+      body: `
+        <div class="deploy-target">
+          <span class="icon-badge">${oct("branch")}</span>
+          <div><small>DEPLOYMENT TARGET</small><b>${esc(branch.name)}</b><a href="https://${esc(branch.host)}" target="_blank" rel="noopener noreferrer">${esc(branch.host)}</a></div>
+        </div>
+        <div class="modal-data">
+          <div><span>Repository</span><b>BSMS-Web-App / web</b></div>
+          <div><span>Branch</span><b>${esc(branch.name)}</b></div>
+          <div><span>Commit</span><b>${esc(branch.sha)}</b></div>
+          <div><span>Message</span><b>${esc(branch.message)}</b></div>
+          <div><span>Environment</span><b>Preview</b></div>
+          <div><span>Requested by</span><b>${esc(state.user.name)}</b></div>
+        </div>
+        <div class="allowance">
+          <div class="allowance-title"><b>Deployment allowance</b><span>Counted for you alone</span></div>
+          ${limitRows()}
+        </div>
+        <p class="limit-note">One deployment is counted when you confirm, even if the build fails.</p>`,
+      actions: [
+        { label: "Cancel", onClick: closeModal },
+        { label: `Deploy ${esc(branch.name)} ${oct("rocket")}`, primary: true, onClick: () => startDeployment(branch) }
+      ]
+    });
+  }
+
+  function startDeployment(branch) {
+    // An attempt consumes allowance even if it later fails or is canceled.
+    state.usage.hourly += 1;
+    state.usage.daily += 1;
+    state.usage.weekly += 1;
+    renderStats();
+    renderLimits();
+
+    run = {
+      branch,
+      startedAt: Date.now(),
+      stage: 0,
+      logs: [],
+      timer: null,
+      finishTimer: null
+    };
+
+    openModal({
+      eyebrow: "DEPLOYMENT IN PROGRESS",
+      title: `Building ${branch.name}`,
+      desc: "Walking through a sample build. This is a local simulation, not a Vercel run.",
+      icon: "rocket",
+      dismissible: false,
+      body: `
+        <div class="deploy-target">
+          <span class="icon-badge">${oct("branch")}</span>
+          <div><small>DEPLOYING</small><b>${esc(branch.name)}</b><a href="https://${esc(branch.host)}" target="_blank" rel="noopener noreferrer">${esc(branch.host)}</a></div>
+        </div>
+        <div id="stageHost">${stageTrack(0)}</div>
+        <div class="terminal-head">${oct("terminal")} Build output <span class="pill building">${oct("clock")}Simulated</span></div>
+        <pre class="terminal" id="deployLog"></pre>`,
+      actions: [
+        { label: `${oct("stop")} Cancel preview`, onClick: cancelRun },
+        { label: `${oct("alert")} Simulate failure`, onClick: failRun }
+      ]
+    });
+
+    pushLogs([
+      `[portal] Deployment request accepted for ${branch.name}`,
+      "[checks] Branch assignment verified (sample)",
+      "[checks] Rolling allowance available (sample)"
+    ]);
+
+    run.timer = window.setInterval(() => {
+      if (!run) return;
+      run.stage = Math.min(run.stage + 1, STAGES.length - 1);
+      const host = $("#stageHost");
+      if (host) host.innerHTML = stageTrack(run.stage);
+
+      if (run.stage === 1) pushLogs([`[git] Resolved commit ${branch.sha}`, "[queue] Waiting for a build runner"]);
+      if (run.stage === 2) pushLogs(["[build] Installing dependencies", "[build] Running production build"]);
+      if (run.stage === 3) pushLogs(["[output] Uploading preview deployment"]);
+      if (run.stage === 4) {
+        pushLogs(["[complete] Preview deployment ready"]);
+        window.clearInterval(run.timer);
+        run.timer = null;
+        run.finishTimer = window.setTimeout(() => finishRun("ready"), 700);
+      }
+    }, 1150);
+  }
+
+  function pushLogs(lines) {
+    if (!run) return;
+    run.logs.push(...lines);
+    const log = $("#deployLog");
+    if (log) {
+      log.textContent = run.logs.join("\n");
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  function stopRunTimers() {
+    if (!run) return;
+    if (run.timer) window.clearInterval(run.timer);
+    if (run.finishTimer) window.clearTimeout(run.finishTimer);
+    run.timer = null;
+    run.finishTimer = null;
+  }
+
+  function recordRun(status) {
+    const branch = run.branch;
+    const seconds = Math.max(1, Math.round((Date.now() - run.startedAt) / 1000));
+    const record = {
+      id: state.nextId++,
+      status,
+      branch: branch.name,
+      sha: branch.sha,
+      message: branch.message,
+      env: "Preview",
+      created: "Just now",
+      duration: status === "failed" ? "Failed" : `${seconds}s`,
+      author: state.user.name
+    };
+    state.deployments.unshift(record);
+    if (status === "ready") branch.last = "Just now";
+    run = null;
+    renderAll();
+    return { record, seconds };
+  }
+
+  function finishRun(status) {
+    if (!run) return;
+    stopRunTimers();
+    const { record, seconds } = recordRun(status);
+
+    if (status === "ready") {
+      openModal({
+        eyebrow: "SIMULATION COMPLETE",
+        title: "Deployment ready",
+        desc: "The sample build finished. No website was deployed.",
+        icon: "check",
+        body: `
+          <div class="result">
+            <div class="result-mark">${oct("check-fill")}</div>
+            <h3>${esc(record.branch)} is ready</h3>
+            <p>This is the success screen a real deployment would show.</p>
+          </div>
+          <div class="modal-data">
+            <div><span>Branch</span><b>${esc(record.branch)}</b></div>
+            <div><span>Commit</span><b>${esc(record.sha)}</b></div>
+            <div><span>Destination</span><b>${esc(branchByName(record.branch).host)}</b></div>
+            <div><span>Duration</span><b>${seconds}s</b></div>
+          </div>`,
+        actions: [
+          { label: "Close", onClick: closeModal },
+          { label: "View deployments", primary: true, onClick: () => openDeployments(record.branch) }
+        ]
+      });
+      toast("Deployment recorded", `${record.branch} finished in ${seconds}s (sample).`);
+      return;
+    }
+
+    if (status === "failed") {
+      openModal({
+        eyebrow: "SIMULATED FAILURE",
+        title: "Deployment failed",
+        desc: "The sample build stopped with a non-zero exit status.",
+        icon: "x-circle",
+        body: `
+          <div class="result">
+            <div class="result-mark bad">${oct("x-circle")}</div>
+            <h3>${esc(record.branch)} did not build</h3>
+            <p>No real deployment was attempted.</p>
+          </div>
+          <div class="modal-data">
+            <div><span>Branch</span><b>${esc(record.branch)}</b></div>
+            <div><span>Commit</span><b>${esc(record.sha)}</b></div>
+            <div><span>Elapsed</span><b>${seconds}s</b></div>
+            <div><span>Error</span><b>Sample build command exited non-zero</b></div>
+          </div>`,
+        actions: [
+          { label: "Close", onClick: closeModal },
+          { label: "Try again", primary: true, onClick: () => reviewDeployment(branchByName(record.branch)) }
+        ]
+      });
+      toast("Deployment failed", `${record.branch} was recorded as failed (sample).`);
+    }
+  }
+
+  function cancelRun() {
+    if (!run) return;
+    stopRunTimers();
+    const { record, seconds } = recordRun("canceled");
+    openModal({
+      eyebrow: "CANCELED",
+      title: "Preview canceled",
+      desc: "The sample deployment was stopped before it finished.",
+      icon: "stop",
+      body: `
+        <div class="result">
+          <div class="result-mark muted">${oct("stop")}</div>
+          <h3>Canceled after ${seconds}s</h3>
+          <p>The attempt is kept in history and still used allowance.</p>
+        </div>
+        <div class="modal-data">
+          <div><span>Branch</span><b>${esc(record.branch)}</b></div>
+          <div><span>Commit</span><b>${esc(record.sha)}</b></div>
+        </div>`,
+      actions: [{ label: "Close", primary: true, onClick: closeModal }]
+    });
+    toast("Deployment canceled", "No preview was created (sample).");
+  }
+
+  function failRun() {
+    if (!run) return;
+    pushLogs(["[build] Error: sample compilation failure", "[portal] Deployment marked as failed"]);
+    stopRunTimers();
+    finishRun("failed");
+  }
+
+  /* ------------------------------------------------------------------ details */
+
+  function deploymentLogs(d) {
+    const head = [
+      `[portal] Deployment record loaded`,
+      `[git] Branch: ${d.branch}`,
+      `[git] Commit: ${d.sha}`
+    ];
+    if (d.status === "ready") return head.concat(["[build] Build completed successfully", "[output] Preview deployment ready"]).join("\n");
+    if (d.status === "failed") return head.concat(["[build] Compiling application…", "[build] Error: sample compilation failure", "[portal] Deployment marked as failed"]).join("\n");
+    return head.concat(["[queue] Waiting for a build runner", "[portal] Deployment canceled by developer"]).join("\n");
+  }
+
+  function openDeployment(id) {
+    const d = state.deployments.find((item) => item.id === Number(id));
+    if (!d) return;
+
+    openModal({
+      eyebrow: "DEPLOYMENT RECORD",
+      title: `${d.branch} · ${d.sha}`,
+      desc: d.message,
+      icon: d.status === "ready" ? "check" : d.status === "failed" ? "x-circle" : "stop",
+      wide: true,
+      body: `
+        <div class="modal-data">
+          <div><span>Status</span><b>${(STATUS[d.status] || STATUS.canceled).label}</b></div>
+          <div><span>Branch</span><b>${esc(d.branch)}</b></div>
+          <div><span>Commit</span><b>${esc(d.sha)}</b></div>
+          <div><span>Environment</span><b>${esc(d.env)}</b></div>
+          <div><span>Created</span><b>${esc(d.created)}</b></div>
+          <div><span>Duration</span><b>${esc(d.duration)}</b></div>
+          <div><span>Triggered by</span><b>${esc(d.author)}</b></div>
+        </div>
+        <div class="terminal-head">${oct("terminal")} Build output</div>
+        <pre class="terminal">${esc(deploymentLogs(d))}</pre>
+        <p class="limit-note">Sample record. Real logs would be fetched from Vercel and stripped of secrets before display.</p>`,
+      actions: [
+        { label: `${oct("history")} Back to deployments`, onClick: () => openDeployments(deployView.branch) },
+        { label: "Close", primary: true, onClick: closeModal }
+      ]
+    });
+  }
+
+  /* ------------------------------------------------------------------ wiring */
+
+  $$("[data-deployments]").forEach((button) => {
+    button.addEventListener("click", () => openDeployments("all"));
+  });
+
+  $("#branchGrid").addEventListener("click", (event) => {
+    const deployButton = event.target.closest("[data-deploy]");
+    if (deployButton) {
+      const branch = branchByName(deployButton.dataset.deploy);
+      if (branch) reviewDeployment(branch);
+      return;
+    }
+
+    const historyButton = event.target.closest("[data-history]");
+    if (historyButton) openDeployments(historyButton.dataset.history);
+  });
+
+  $("#branchSearch").addEventListener("input", (event) => {
+    state.query = event.target.value;
+    renderBranches();
+  });
+
+  $("#refreshBranches").addEventListener("click", () => {
+    renderBranches();
+    toast("Branches refreshed", "Sample branch data is up to date.");
+  });
+
+  // Reveal sections as they scroll in, like the main site.
+  const revealObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in-view");
+          revealObserver.unobserve(entry.target);
+        }
+      });
+    },
+    { threshold: 0.12 }
+  );
+  $$(".reveal").forEach((node) => revealObserver.observe(node));
+
+  // Highlight the nav link for the section in view.
+  const navLinks = $$(".glass-nav a");
+  const sectionObserver = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        navLinks.forEach((link) => link.classList.toggle("active", link.getAttribute("href") === `#${entry.target.id}`));
+      });
+    },
+    { rootMargin: "-45% 0px -50% 0px" }
+  );
+  $$("main section[id]").forEach((section) => sectionObserver.observe(section));
+
+  renderAll();
 })();

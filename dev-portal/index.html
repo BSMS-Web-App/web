@@ -1,74 +1,240 @@
-<!doctype html>
+<!--
+BSMS Web
+Copyright © 2026 Jellyfish Jelly
+SPDX-License-Identifier: AGPL-3.0-only
+-->
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#030303"><meta name="description" content="BSMS Web Developer Portal">
-<title>Developer Portal · BSMS Web</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://code.iconify.design/iconify-icon/3.0.5/iconify-icon.min.js"></script>
-<link rel="stylesheet" href="./portal.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="The BSMS Web developer workspace: your assigned branches, preview deployments and rolling limits.">
+<meta name="theme-color" content="#BB001E">
+<meta name="color-scheme" content="dark">
+<meta name="application-name" content="BSMS Web Developer Portal">
+<title>Developer Portal | BSMS Web</title>
+
+<link rel="icon" href="/img/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="./portal.css?v=5">
 </head>
 <body>
-<div class="ambient-grid"></div><div class="ambient-glow"></div>
-<div class="shell">
-<aside class="sidebar" id="sidebar">
- <a class="brand" href="#overview" data-page="overview"><span class="brand-icon">B</span><span class="brand-copy"><b>BSMS Web</b><small>DEVELOPER PORTAL</small></span></a>
- <div class="workspace-switch"><span class="live-dot"></span><span>Developer workspace</span><span class="chevron">⌄</span></div>
- <nav class="side-nav">
-  <div class="nav-label">WORKSPACE</div>
-  <button class="nav-item active" data-page="overview"><span class="nav-icon"><iconify-icon icon="octicon:home-16"></iconify-icon></span>Overview</button>
-  <button class="nav-item" data-page="branches"><iconify-icon class="octicon" icon="octicon:git-branch-16"></iconify-icon>Branches<span class="nav-count">3</span></button>
-  <button class="nav-item" data-page="deployments"><span class="nav-icon"><iconify-icon icon="octicon:rocket-16"></iconify-icon></span>Deployments</button>
-  <button class="nav-item" data-page="analytics"><span class="nav-icon"><iconify-icon icon="octicon:graph-16"></iconify-icon></span>Analytics</button>
-  <button class="nav-item" data-page="directory"><span class="nav-icon"><iconify-icon icon="octicon:people-16"></iconify-icon></span>Developer directory</button>
-  <div class="nav-label">ACCOUNT</div>
-  <button class="nav-item" data-page="settings"><span class="nav-icon"><iconify-icon icon="octicon:gear-16"></iconify-icon></span>Settings</button>
-  <div class="nav-label">ADMINISTRATION</div>
-  <button class="nav-item" data-page="admin"><span class="nav-icon"><iconify-icon icon="octicon:shield-lock-16"></iconify-icon></span>Admin console<span class="admin-tag">ADMIN</span></button>
- </nav>
- <div class="sidebar-bottom"><div class="system-status"><span class="live-dot"></span> All systems operational</div><button class="profile-switch" data-page="profile"><span class="avatar">LP</span><span class="profile-copy"><b>Leo Placencia</b><small>Developer</small></span><span class="more">···</span></button></div>
-</aside>
-<main class="main">
-<header class="topbar"><div class="mobile-brand">BSMS <b>WEB</b><span>/ DEV PORTAL</span></div><div class="breadcrumbs"><span>Developer workspace</span><i>/</i><b id="crumb">Overview</b></div><div class="top-actions"><span class="env-chip"><span class="live-dot"></span> PREVIEW</span><button class="top-icon" id="notificationsBtn" aria-label="Notifications"><iconify-icon icon="octicon:bell-16"></iconify-icon><i></i></button><button class="top-avatar" data-page="profile">LP</button></div></header>
-<div class="page-wrap">
-<section class="page active" id="page-overview">
- <div class="page-hero"><div><div class="eyebrow"><span class="red-line"></span> BSMS WEB / DEVELOPER WORKSPACE</div><h1>Build. Ship. <em>Repeat.</em></h1><p>Your command center for branches, deployments, and developer activity.</p></div><div class="hero-art"><div class="hero-ring ring-a"></div><div class="hero-ring ring-b"></div><div class="hero-core">B</div><span class="orbit-dot"></span></div></div>
- <div class="prototype-banner"><span class="banner-symbol"><iconify-icon icon="octicon:info-16"></iconify-icon></span><div><b>Interactive UI preview</b><p>Sample information only. Deployments, permissions, and account changes are not connected to live services.</p></div><button class="plain-close" data-dismiss="prototype-banner"><iconify-icon icon="octicon:x-16"></iconify-icon></button></div>
- <div class="metric-grid">
-  <article class="metric-card"><div class="metric-top"><span>Assigned branches</span><span class="metric-icon"><iconify-icon icon="octicon:git-branch-16"></iconify-icon></span></div><strong>03</strong><small><span class="metric-live"></span> All branches available</small></article>
-  <article class="metric-card"><div class="metric-top"><span>Deployments this week</span><span class="metric-icon"><iconify-icon icon="octicon:rocket-16"></iconify-icon></span></div><strong>31<span class="metric-unit">/ 50</span></strong><small>62% of weekly allowance</small></article>
-  <article class="metric-card"><div class="metric-top"><span>Successful deployments</span><span class="metric-icon"><iconify-icon icon="octicon:check-circle-16"></iconify-icon></span></div><strong>96.8<small class="metric-unit">%</small></strong><small>Across the last 30 days</small></article>
-  
- </div>
- <div class="section-heading"><div><div class="eyebrow">SOURCE CONTROL</div><h2>Your branches</h2><p>Branches assigned to your developer account.</p></div><button class="button secondary" data-page="branches">View all branches</button></div>
- <div class="branch-grid">
-  <article class="branch-card"><div class="branch-head"><span class="branch-glyph"><iconify-icon class="octicon" icon="octicon:git-branch-16"></iconify-icon></span><span class="status-pill ready">● Ready</span></div><h3>dev1</h3><p>Feature development</p><div class="branch-meta"><span>LAST COMMIT</span><code>8f31c2a</code></div><div class="branch-meta"><span>LAST DEPLOY</span><b>Today, 4:18 PM</b></div><div class="branch-links"><a href="https://github.com/BSMS-Web-App/web/tree/dev1" target="_blank" rel="noopener"><iconify-icon icon="octicon:mark-github-16"></iconify-icon> GitHub branch</a><a href="https://dev1.bsms-web.com" target="_blank" rel="noopener"><iconify-icon icon="octicon:link-external-16"></iconify-icon> Preview site</a></div><div class="branch-actions"><button class="button primary deploy-open" data-branch="dev1">Deploy branch</button><button class="square-button branch-details" data-branch="dev1" aria-label="Branch details"><iconify-icon icon="octicon:kebab-horizontal-16"></iconify-icon></button></div></article>
-  <article class="branch-card"><div class="branch-head"><span class="branch-glyph"><iconify-icon class="octicon" icon="octicon:git-branch-16"></iconify-icon></span><span class="status-pill ready">● Ready</span></div><h3>dev2</h3><p>Experimental interface work</p><div class="branch-meta"><span>LAST COMMIT</span><code>3bd921e</code></div><div class="branch-meta"><span>LAST DEPLOY</span><b>Yesterday, 8:42 PM</b></div><div class="branch-links"><a href="https://github.com/BSMS-Web-App/web/tree/dev2" target="_blank" rel="noopener"><iconify-icon icon="octicon:mark-github-16"></iconify-icon> GitHub branch</a><a href="https://dev2.bsms-web.com" target="_blank" rel="noopener"><iconify-icon icon="octicon:link-external-16"></iconify-icon> Preview site</a></div><div class="branch-actions"><button class="button primary deploy-open" data-branch="dev2">Deploy branch <iconify-icon icon="octicon:link-external-16"></iconify-icon></button><button class="square-button branch-details" data-branch="dev2"><iconify-icon icon="octicon:kebab-horizontal-16"></iconify-icon></button></div></article>
-  <article class="branch-card"><div class="branch-head"><span class="branch-glyph"><iconify-icon class="octicon" icon="octicon:git-branch-16"></iconify-icon></span><span class="status-pill ready">● Ready</span></div><h3>dev8</h3><p>Developer Portal development</p><div class="branch-meta"><span>LAST COMMIT</span><code>f04a8bc</code></div><div class="branch-meta"><span>LAST DEPLOY</span><b>Yesterday, 3:05 PM</b></div><div class="branch-links"><a href="https://github.com/BSMS-Web-App/web/tree/dev8" target="_blank" rel="noopener"><iconify-icon icon="octicon:mark-github-16"></iconify-icon> GitHub branch</a><a href="https://dev8.bsms-web.com" target="_blank" rel="noopener"><iconify-icon icon="octicon:link-external-16"></iconify-icon> Preview site</a></div><div class="branch-actions"><button class="button primary deploy-open" data-branch="dev8">Deploy branch <iconify-icon icon="octicon:link-external-16"></iconify-icon></button><button class="square-button branch-details" data-branch="dev8"><iconify-icon icon="octicon:kebab-horizontal-16"></iconify-icon></button></div></article>
- </div>
- <div class="split-grid"><section class="panel"><div class="panel-heading"><div><h2>Deployment limits</h2><p>Individual rolling limits · separate counters for each developer</p></div></div><div class="limit-row"><div><b>Hourly limit</b><span>2 / 5</span></div><div class="progress"><i style="width:40%"></i></div><small>Resets as older deployments leave the window</small></div><div class="limit-row"><div><b>Daily limit</b><span>8 / 20</span></div><div class="progress"><i style="width:40%"></i></div><small>Rolling 24-hour window</small></div><div class="limit-row"><div><b>Weekly limit</b><span>31 / 50</span></div><div class="progress"><i style="width:62%"></i></div><small>Rolling 7-day window</small></div></section>
- <section class="panel"><div class="panel-heading"><div><h2>Latest activity</h2><p>Recent account events</p></div><button class="text-button" data-page="deployments">All activity</button></div><div class="mini-activity"><span class="activity-check"><iconify-icon icon="octicon:check-circle-16"></iconify-icon></span><div><b>dev1 deployment ready</b><small>Today · 4:18 PM · 8f31c2a</small></div><span class="activity-state">READY</span></div><div class="mini-activity"><span class="activity-check"><iconify-icon icon="octicon:check-circle-16"></iconify-icon></span><div><b>dev2 deployment ready</b><small>Yesterday · 8:42 PM · 3bd921e</small></div><span class="activity-state">READY</span></div><div class="mini-activity"><span class="activity-info"><iconify-icon icon="octicon:person-add-16"></iconify-icon></span><div><b>dev8 assigned to you</b><small>Yesterday · 3:05 PM</small></div><span class="activity-state muted">ASSIGNED</span></div></section></div>
-</section>
 
-<section class="page" id="page-branches"><div class="page-title"><div class="eyebrow">SOURCE CONTROL</div><h1>Branches</h1><p>Review assigned repositories, latest commits, and deployment targets.</p></div><div class="toolbar"><div class="searchbox"><iconify-icon icon="octicon:search-16"></iconify-icon><input id="branchSearch" placeholder="Filter branches..."></div><select class="select"><option>All statuses</option><option>Ready</option><option>Deployment blocked</option></select><button class="button secondary" id="branchRefresh"><iconify-icon icon="octicon:sync-16"></iconify-icon> Refresh</button></div><div class="branch-list" id="branchList"></div></section>
+<div class="ambient-particles" aria-hidden="true"></div>
 
-<section class="page" id="page-deployments"><div class="page-title"><div class="eyebrow">RELEASE ACTIVITY</div><h1>Deployments</h1><p>Inspect deployment history and preview release metadata.</p></div><div class="tabs"><button class="tab active" data-filter="all">All deployments <span>8</span></button><button class="tab" data-filter="ready">Ready</button><button class="tab" data-filter="error">Failed</button></div><div class="table-panel"><div class="table-toolbar"><div class="searchbox"><iconify-icon icon="octicon:search-16"></iconify-icon><input id="deploymentSearch" placeholder="Search branch, commit, or author"></div><button class="button secondary" id="exportDeployments"><iconify-icon icon="octicon:download-16"></iconify-icon> Export CSV</button></div><div class="table-scroll"><table><thead><tr><th>STATUS</th><th>BRANCH</th><th>COMMIT</th><th>ENVIRONMENT</th><th>CREATED</th><th>DURATION</th><th></th></tr></thead><tbody id="deploymentRows"></tbody></table></div></div></section>
+<!-- GitHub Octicons, inlined so the portal has no icon dependency -->
+<svg class="octicon-sprite" aria-hidden="true" focusable="false" width="0" height="0">
+  <symbol id="i-branch" viewBox="0 0 16 16"><path fill="currentColor" d="M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.5 2.5 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25m-6 0a.75.75 0 1 0 1.5 0a.75.75 0 0 0-1.5 0m8.25-.75a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5M4.25 12a.75.75 0 1 0 0 1.5a.75.75 0 0 0 0-1.5"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 16 16"><path fill="currentColor" d="M14.064 0h.186C15.216 0 16 .784 16 1.75v.186a8.75 8.75 0 0 1-2.564 6.186l-.458.459q-.472.471-.979.904v3.207c0 .608-.315 1.172-.833 1.49l-2.774 1.707a.75.75 0 0 1-1.11-.418l-.954-3.102a1 1 0 0 1-.145-.125L3.754 9.816a1 1 0 0 1-.124-.145L.528 8.717a.75.75 0 0 1-.418-1.11l1.71-2.774A1.75 1.75 0 0 1 3.31 4h3.204q.433-.508.904-.979l.459-.458A8.75 8.75 0 0 1 14.064 0M8.938 3.623h-.002l-.458.458c-.76.76-1.437 1.598-2.02 2.5l-1.5 2.317l2.143 2.143l2.317-1.5c.902-.583 1.74-1.26 2.499-2.02l.459-.458a7.25 7.25 0 0 0 2.123-5.127V1.75a.25.25 0 0 0-.25-.25h-.186a7.25 7.25 0 0 0-5.125 2.123M3.56 14.56c-.732.732-2.334 1.045-3.005 1.148a.23.23 0 0 1-.201-.064a.23.23 0 0 1-.064-.201c.103-.671.416-2.273 1.15-3.003a1.502 1.502 0 1 1 2.12 2.12m6.94-3.935q-.132.09-.266.175l-2.35 1.521l.548 1.783l1.949-1.2a.25.25 0 0 0 .119-.213ZM3.678 8.116L5.2 5.766q.087-.135.176-.266H3.309a.25.25 0 0 0-.213.119l-1.2 1.95ZM12 5a1 1 0 1 1-2 0a1 1 0 0 1 2 0"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path fill="currentColor" d="M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8m1.5 0a6.5 6.5 0 1 0 13 0a6.5 6.5 0 0 0-13 0m10.28-1.72l-4.5 4.5a.75.75 0 0 1-1.06 0l-2-2a.75.75 0 0 1 .018-1.042a.75.75 0 0 1 1.042-.018l1.47 1.47l3.97-3.97a.75.75 0 0 1 1.042.018a.75.75 0 0 1 .018 1.042"/></symbol>
+  <symbol id="i-check-fill" viewBox="0 0 16 16"><path fill="currentColor" d="M8 16A8 8 0 1 1 8 0a8 8 0 0 1 0 16m3.78-9.72a.75.75 0 0 0-.018-1.042a.75.75 0 0 0-1.042-.018L6.75 9.19L5.28 7.72a.75.75 0 0 0-1.042.018a.75.75 0 0 0-.018 1.042l2 2a.75.75 0 0 0 1.06 0Z"/></symbol>
+  <symbol id="i-x-circle" viewBox="0 0 16 16"><path fill="currentColor" d="M2.344 2.343a8 8 0 0 1 11.314 11.314A8.002 8.002 0 0 1 .234 10.089a8 8 0 0 1 2.11-7.746m1.06 10.253a6.5 6.5 0 1 0 9.108-9.275a6.5 6.5 0 0 0-9.108 9.275M6.03 4.97L8 6.94l1.97-1.97a.749.749 0 0 1 1.275.326a.75.75 0 0 1-.215.734L9.06 8l1.97 1.97a.749.749 0 0 1-.326 1.275a.75.75 0 0 1-.734-.215L8 9.06l-1.97 1.97a.749.749 0 0 1-1.275-.326a.75.75 0 0 1 .215-.734L6.94 8L4.97 6.03a.75.75 0 0 1 .018-1.042a.75.75 0 0 1 1.042-.018"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><path fill="currentColor" d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0M1.5 8a6.5 6.5 0 1 0 13 0a6.5 6.5 0 0 0-13 0m7-3.25v2.992l2.028.812a.75.75 0 0 1-.557 1.392l-2.5-1A.75.75 0 0 1 7 8.25v-3.5a.75.75 0 0 1 1.5 0"/></symbol>
+  <symbol id="i-github" viewBox="0 0 16 16"><path fill="currentColor" d="M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656c0-.781.281-1.625.75-2.188c-.203-.515-.172-1.609.063-2.062c.625-.078 1.468.25 1.968.703c.594-.187 1.219-.281 1.985-.281c.765 0 1.39.094 1.953.265c.484-.437 1.344-.765 1.969-.687c.218.422.25 1.515.046 2.047c.5.593.766 1.39.766 2.203c0 1.922-1.453 3.375-3.547 3.64c.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03C16 3.61 12.406 0 7.984 0C3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156c-1.031 0-1.64-.562-2.078-1.609c-.172-.422-.36-.672-.719-.719c-.187-.015-.25-.093-.25-.187c0-.188.313-.328.625-.328c.453 0 .844.281 1.25.86c.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"/></symbol>
+  <symbol id="i-external" viewBox="0 0 16 16"><path fill="currentColor" d="M3.75 2h3.5a.75.75 0 0 1 0 1.5h-3.5a.25.25 0 0 0-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-3.5a.75.75 0 0 1 1.5 0v3.5A1.75 1.75 0 0 1 12.25 14h-8.5A1.75 1.75 0 0 1 2 12.25v-8.5C2 2.784 2.784 2 3.75 2m6.854-1h4.146a.25.25 0 0 1 .25.25v4.146a.25.25 0 0 1-.427.177L13.03 4.03L9.28 7.78a.75.75 0 0 1-1.042-.018a.75.75 0 0 1-.018-1.042l3.75-3.75l-1.543-1.543A.25.25 0 0 1 10.604 1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><path fill="currentColor" d="M10.68 11.74a6 6 0 0 1-7.922-8.982a6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275a.75.75 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 16 16"><path fill="currentColor" d="M1.705 8.005a.75.75 0 0 1 .834.656a5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.5 5.5 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5"/></symbol>
+  <symbol id="i-commit" viewBox="0 0 16 16"><path fill="currentColor" d="M11.93 8.5a4.002 4.002 0 0 1-7.86 0H.75a.75.75 0 0 1 0-1.5h3.32a4.002 4.002 0 0 1 7.86 0h3.32a.75.75 0 0 1 0 1.5Zm-1.43-.75a2.5 2.5 0 1 0-5 0a2.5 2.5 0 0 0 5 0"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 16 16"><path fill="currentColor" d="M0 2.75C0 1.784.784 1 1.75 1h12.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25Zm1.75-.25a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25ZM7.25 8a.75.75 0 0 1-.22.53l-2.25 2.25a.749.749 0 0 1-1.275-.326a.75.75 0 0 1 .215-.734L5.44 8L3.72 6.28a.749.749 0 0 1 .326-1.275a.75.75 0 0 1 .734.215l2.25 2.25c.141.14.22.331.22.53m1.5 1.5h3a.75.75 0 0 1 0 1.5h-3a.75.75 0 0 1 0-1.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 16 16"><path fill="currentColor" d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0M9 11a1 1 0 1 1-2 0a1 1 0 0 1 2 0"/></symbol>
+  <symbol id="i-person" viewBox="0 0 16 16"><path fill="currentColor" d="M10.561 8.073a6 6 0 0 1 3.432 5.142a.75.75 0 1 1-1.498.07a4.5 4.5 0 0 0-8.99 0a.75.75 0 0 1-1.498-.07a6 6 0 0 1 3.431-5.142a3.999 3.999 0 1 1 5.123 0M10.5 5a2.5 2.5 0 1 0-5 0a2.5 2.5 0 0 0 5 0"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path fill="currentColor" d="m8.533.133l5.25 1.68A1.75 1.75 0 0 1 15 3.48V7c0 1.566-.32 3.182-1.303 4.682c-.983 1.498-2.585 2.813-5.032 3.855a1.7 1.7 0 0 1-1.33 0c-2.447-1.042-4.049-2.357-5.032-3.855C1.32 10.182 1 8.566 1 7V3.48a1.75 1.75 0 0 1 1.217-1.667l5.25-1.68a1.75 1.75 0 0 1 1.066 0m-.61 1.429l-5.25 1.68a.25.25 0 0 0-.174.237V7c0 1.36.275 2.666 1.057 3.859c.784 1.194 2.121 2.342 4.366 3.298a.2.2 0 0 0 .154 0c2.245-.957 3.582-2.103 4.366-3.297S13.5 8.358 13.5 7V3.48a.25.25 0 0 0-.174-.238l-5.25-1.68a.25.25 0 0 0-.153 0M11.28 6.28l-3.5 3.5a.75.75 0 0 1-1.06 0l-1.5-1.5a.749.749 0 0 1 .326-1.275a.75.75 0 0 1 .734.215l.97.97l2.97-2.97a.75.75 0 0 1 1.042.018a.75.75 0 0 1 .018 1.042"/></symbol>
+  <symbol id="i-history" viewBox="0 0 16 16"><path fill="currentColor" d="m.427 1.927l1.215 1.215a8.002 8.002 0 1 1-1.6 5.685a.75.75 0 1 1 1.493-.154a6.5 6.5 0 1 0 1.18-4.458l1.358 1.358A.25.25 0 0 1 3.896 6H.25A.25.25 0 0 1 0 5.75V2.104a.25.25 0 0 1 .427-.177M7.75 4a.75.75 0 0 1 .75.75v2.992l2.028.812a.75.75 0 0 1-.557 1.392l-2.5-1A.75.75 0 0 1 7 8.25v-3.5A.75.75 0 0 1 7.75 4"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 16 16"><path fill="currentColor" d="M8.22 2.97a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.042-.018a.75.75 0 0 1-.018-1.042l2.97-2.97H3.75a.75.75 0 0 1 0-1.5h7.44L8.22 4.03a.75.75 0 0 1 0-1.06"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 16 16"><path fill="currentColor" d="M4.47.22A.75.75 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.75.75 0 0 1-.22.53l-4.25 4.25A.75.75 0 0 1 11 16H5a.75.75 0 0 1-.53-.22L.22 11.53A.75.75 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4m0 8a1 1 0 1 1 0-2a1 1 0 0 1 0 2"/></symbol>
+  <symbol id="i-code" viewBox="0 0 16 16"><path fill="currentColor" d="m11.28 3.22l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.275-.326a.75.75 0 0 1 .215-.734L13.94 8l-3.72-3.72a.749.749 0 0 1 .326-1.275a.75.75 0 0 1 .734.215m-6.56 0a.75.75 0 0 1 1.042.018a.75.75 0 0 1 .018 1.042L2.06 8l3.72 3.72a.749.749 0 0 1-.326 1.275a.75.75 0 0 1-.734-.215L.47 8.53a.75.75 0 0 1 0-1.06Z"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 16 16"><path fill="currentColor" d="M6 2c.306 0 .582.187.696.471L10 10.731l1.304-3.26A.75.75 0 0 1 12 7h3.25a.75.75 0 0 1 0 1.5h-2.742l-1.812 4.528a.751.751 0 0 1-1.392 0L6 4.77L4.696 8.03A.75.75 0 0 1 4 8.5H.75a.75.75 0 0 1 0-1.5h2.742l1.812-4.529A.75.75 0 0 1 6 2"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 16 16"><path fill="currentColor" d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.042-.018a.75.75 0 0 1-.018-1.042L9.94 8L6.22 4.28a.75.75 0 0 1 0-1.06"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 16 16"><path fill="currentColor" d="M1.75 2h12.5c.966 0 1.75.784 1.75 1.75v8.5A1.75 1.75 0 0 1 14.25 14H1.75A1.75 1.75 0 0 1 0 12.25v-8.5C0 2.784.784 2 1.75 2M1.5 12.251c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25V5.809L8.38 9.397a.75.75 0 0 1-.76 0L1.5 5.809zm13-8.181v-.32a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25v.32L8 7.88Z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><path fill="currentColor" d="M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25M10.5 6V4a2.5 2.5 0 1 0-5 0v2Z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 16 16"><path fill="currentColor" d="M8 2c1.981 0 3.671.992 4.933 2.078c1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14s-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2M1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5s2.825-.742 3.955-1.715c1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5s-2.825.742-3.955 1.715c-1.124.967-1.954 2.096-2.366 2.717M8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10"/></symbol>
+  <symbol id="i-eye-closed" viewBox="0 0 16 16"><path fill="currentColor" d="M.143 2.31a.75.75 0 0 1 1.047-.167l14.5 10.5a.75.75 0 1 1-.88 1.214l-2.248-1.628C11.346 13.19 9.792 14 8 14c-1.981 0-3.67-.992-4.933-2.078C1.797 10.832.88 9.577.43 8.9a1.62 1.62 0 0 1 0-1.797c.353-.533.995-1.42 1.868-2.305L.31 3.357A.75.75 0 0 1 .143 2.31m1.536 5.622A.12.12 0 0 0 1.657 8q-.001.033.022.068c.412.621 1.242 1.75 2.366 2.717C5.175 11.758 6.527 12.5 8 12.5c1.195 0 2.31-.488 3.29-1.191L9.063 9.695A2 2 0 0 1 6.058 7.52L3.529 5.688a14.2 14.2 0 0 0-1.85 2.244M8 3.5c-.516 0-1.017.09-1.499.251a.75.75 0 1 1-.473-1.423A6.2 6.2 0 0 1 8 2c1.981 0 3.67.992 4.933 2.078c1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.11.166-.248.365-.41.587a.75.75 0 1 1-1.21-.887c.148-.201.272-.382.371-.53a.12.12 0 0 0 0-.137c-.412-.621-1.242-1.75-2.366-2.717C10.825 4.242 9.473 3.5 8 3.5"/></symbol>
+  <symbol id="i-sign-out" viewBox="0 0 16 16"><path fill="currentColor" d="M2 2.75C2 1.784 2.784 1 3.75 1h2.5a.75.75 0 0 1 0 1.5h-2.5a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h2.5a.75.75 0 0 1 0 1.5h-2.5A1.75 1.75 0 0 1 2 13.25Zm10.44 4.5l-1.97-1.97a.749.749 0 0 1 .326-1.275a.75.75 0 0 1 .734.215l3.25 3.25a.75.75 0 0 1 0 1.06l-3.25 3.25a.749.749 0 0 1-1.275-.326a.75.75 0 0 1 .215-.734l1.97-1.97H6.75a.75.75 0 0 1 0-1.5Z"/></symbol>
+  <symbol id="i-key" viewBox="0 0 16 16"><path fill="currentColor" d="M10.5 0a5.499 5.499 0 1 1-1.288 10.848l-.932.932a.75.75 0 0 1-.53.22H7v.75a.75.75 0 0 1-.22.53l-.5.5a.75.75 0 0 1-.53.22H5v.75a.75.75 0 0 1-.22.53l-.5.5a.75.75 0 0 1-.53.22h-2A1.75 1.75 0 0 1 0 14.25v-2c0-.199.079-.389.22-.53l4.932-4.932A5.5 5.5 0 0 1 10.5 0m-4 5.5c-.001.431.069.86.205 1.269a.75.75 0 0 1-.181.768L1.5 12.56v1.69c0 .138.112.25.25.25h1.69l.06-.06v-1.19a.75.75 0 0 1 .75-.75h1.19l.06-.06v-1.19a.75.75 0 0 1 .75-.75h1.19l1.023-1.025a.75.75 0 0 1 .768-.18A4 4 0 1 0 6.5 5.5M11 6a1 1 0 1 1 0-2a1 1 0 0 1 0 2"/></symbol>
+</svg>
 
-<section class="page" id="page-analytics"><div class="page-title"><div class="eyebrow">DEVELOPER INSIGHTS</div><h1>Analytics</h1><p>Deployment reliability, activity trends, and branch-level performance.</p></div><div class="metric-grid"><article class="metric-card"><div class="metric-top"><span>Deployments · 30 days</span><span class="metric-icon"><iconify-icon icon="octicon:rocket-16"></iconify-icon></span></div><strong>128</strong><small>Sample activity</small></article><article class="metric-card"><div class="metric-top"><span>Success rate</span><span class="metric-icon"><iconify-icon icon="octicon:check-circle-16"></iconify-icon></span></div><strong>96.8%</strong><small>Successful deployments</small></article><article class="metric-card"><div class="metric-top"><span>Average duration</span><span class="metric-icon"><iconify-icon icon="octicon:clock-16"></iconify-icon></span></div><strong>44s</strong><small>Completed deployments</small></article><article class="metric-card"><div class="metric-top"><span>Active branches</span><span class="metric-icon"><iconify-icon icon="octicon:git-branch-16"></iconify-icon></span></div><strong>3</strong><small>Currently assigned</small></article></div><div class="panel analytics-panel"><div class="panel-heading"><div><h2>Deployment activity</h2><p>Successful and failed deployments over the last 30 days</p></div><span class="status-pill basic">DEMO DATA</span></div><div class="chart-bars" aria-label="Illustrative deployment activity chart"><i style="--bar:29%"></i><i style="--bar:46%"></i><i style="--bar:63%"></i><i style="--bar:80%"></i><i style="--bar:27%"></i><i style="--bar:44%"></i><i style="--bar:61%"></i><i style="--bar:78%"></i><i style="--bar:25%"></i><i style="--bar:42%"></i><i style="--bar:59%"></i><i style="--bar:76%"></i><i style="--bar:23%"></i><i style="--bar:40%"></i><i style="--bar:57%"></i><i style="--bar:74%"></i><i style="--bar:21%"></i><i style="--bar:38%"></i><i style="--bar:55%"></i><i style="--bar:72%"></i><i style="--bar:19%"></i><i style="--bar:36%"></i><i style="--bar:53%"></i><i style="--bar:70%"></i><i style="--bar:87%"></i><i style="--bar:34%"></i><i style="--bar:51%"></i><i style="--bar:68%"></i><i style="--bar:85%"></i><i style="--bar:32%"></i></div><div class="chart-axis"><span>30 days ago</span><span>15 days ago</span><span>Today</span></div></div><div class="split-grid"><section class="panel"><div class="panel-heading"><div><h2>Branch performance</h2><p>Deployment success by branch</p></div></div><div class="limit-row"><div><b>dev1</b><span>98%</span></div><div class="progress"><i style="width:98%"></i></div></div><div class="limit-row"><div><b>dev2</b><span>95%</span></div><div class="progress"><i style="width:95%"></i></div></div><div class="limit-row"><div><b>dev8</b><span>97%</span></div><div class="progress"><i style="width:97%"></i></div></div></section><section class="panel"><div class="panel-heading"><div><h2>Activity summary</h2><p>Rolling 30-day window</p></div></div><div class="admin-line"><b>Successful deployments</b><span>124</span></div><div class="admin-line"><b>Failed deployments</b><span>4</span></div><div class="admin-line"><b>Most active branch</b><span>dev1</span></div><div class="admin-line"><b>Peak activity</b><span>Tuesday</span></div></section></div></section>
-<section class="page" id="page-directory"><div class="page-title"><div class="eyebrow">TEAM</div><h1>Developer directory</h1><p>Meet the people building and maintaining BSMS Web.</p></div><div class="toolbar"><div class="searchbox"><iconify-icon icon="octicon:search-16"></iconify-icon><input id="developerSearch" placeholder="Search developers..."></div></div><div class="developer-grid" id="developerGrid"></div></section>
+<!-- ---------------------------------------------------------------- sign in -->
 
-<section class="page" id="page-settings"><div class="page-title"><div class="eyebrow">PREFERENCES</div><h1>Settings</h1><p>Manage your portal preferences and notification experience.</p></div><div class="settings-layout"><div class="settings-nav"><button class="active" data-settings="general">General</button><button data-settings="notifications">Notifications</button><button data-settings="security">Security &amp; sessions</button></div><div class="settings-content" id="settingsContent"><h2>General preferences</h2><p>Customize how the Developer Portal behaves.</p><div class="setting-row"><div><b>Deployment notifications</b><small>Show a notification when a deployment changes status.</small></div><label class="switch"><input type="checkbox" checked><span></span></label></div><div class="setting-row"><div><b>Reduced motion</b><small>Reduce interface movement and animated transitions.</small></div><label class="switch"><input type="checkbox"><span></span></label></div><div class="setting-row"><div><b>Compact tables</b><small>Use denser rows in deployment and billing tables.</small></div><label class="switch"><input type="checkbox"><span></span></label></div><button class="button primary" id="saveSettings">Save preferences</button></div></div></section>
+<div class="auth-screen" id="authScreen">
+  <div class="auth-glow" aria-hidden="true"></div>
 
-<section class="page" id="page-admin"><div class="page-title"><div class="eyebrow">CONTROL PLANE</div><h1>Admin console</h1><p>Administrative overview of developer access, deployments, and usage limits.</p></div><div class="admin-warning"><b>Admin preview mode</b><span>These controls are visual demonstrations only. No account, permission, or payment data can be changed.</span></div><div class="admin-tabs"><button class="active" data-admin="dashboard">Dashboard</button><button data-admin="developers">Developers</button><button data-admin="branches">Branches</button><button data-admin="deployments">Deployments</button><button data-admin="analytics">Analytics</button><button data-admin="limits">Deployment limits</button><button data-admin="permissions">Permissions</button><button data-admin="settings">Settings</button><button data-admin="audit">Audit log</button></div><div id="adminContent" class="admin-content"></div></section>
+  <div class="auth-wrap">
+    <div class="auth-panel">
+      <div class="auth-brand">
+        <span class="core-badge"><svg class="oct" aria-hidden="true"><use href="#i-rocket"></use></svg></span>
+        <div>
+          <b>BSMS Web</b>
+          <small>Developer Portal</small>
+        </div>
+      </div>
 
-<section class="page" id="page-profile"><div class="page-title"><div class="eyebrow">ACCOUNT</div><h1>Developer profile</h1><p>Your identity and contribution summary in the BSMS Web workspace.</p></div><div class="profile-card"><div class="profile-large">LP</div><div><h2>Leo Placencia</h2><p>@leo · Developer</p></div><div class="profile-actions"><button class="button secondary" id="editProfile">Edit profile</button><button class="button secondary" id="showLogin"><iconify-icon icon="octicon:sign-out-16"></iconify-icon> Sign out preview</button></div></div><div class="metric-grid profile-metrics"><article class="metric-card"><span>Total deployments</span><strong>128</strong><small>All-time activity</small></article><article class="metric-card"><span>Branches assigned</span><strong>03</strong><small>Currently active</small></article><article class="metric-card"><span>Success rate</span><strong>96.8%</strong><small>Last 30 days</small></article></div><div class="panel"><h2>Contribution activity</h2><p class="muted">Illustrative deployment activity across the last year.</p><div class="calendar-section"><h3>Deployment activity</h3><p class="muted">Deployments initiated through the Dev Portal.</p><div class="heatmap" id="heatmap"></div><div class="heat-legend">Less <i></i><i></i><i></i><i></i> More</div></div><div class="calendar-section"><h3>GitHub contributions</h3><p class="muted">Commit and pull-request activity, separate from deployments.</p><div class="heatmap github-heatmap" id="githubHeatmap"></div><div class="heat-legend">Less <i></i><i></i><i></i><i></i> More</div></div></div></section>
+      <h1>Sign in to deploy</h1>
+      <p class="auth-sub">Your branches, preview sites and rolling deployment allowance live behind this door.</p>
+
+      <form class="auth-form" id="loginForm" novalidate>
+        <label class="field">
+          <span class="field-label">Developer email</span>
+          <span class="field-input">
+            <svg class="oct" aria-hidden="true"><use href="#i-mail"></use></svg>
+            <input id="loginEmail" name="email" type="email" value="leo@bsms-web.com" autocomplete="username" spellcheck="false" placeholder="you@bsms-web.com">
+          </span>
+        </label>
+
+        <label class="field">
+          <span class="field-label">Password</span>
+          <span class="field-input">
+            <svg class="oct" aria-hidden="true"><use href="#i-lock"></use></svg>
+            <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Any 4+ characters">
+            <button class="field-reveal" id="togglePassword" type="button" aria-label="Show password" aria-pressed="false">
+              <svg class="oct" aria-hidden="true"><use href="#i-eye"></use></svg>
+            </button>
+          </span>
+        </label>
+
+        <div class="auth-row">
+          <label class="check"><input type="checkbox" id="rememberMe" checked><span>Keep me signed in</span></label>
+          <button class="linkish" id="forgotPassword" type="button">Forgot password?</button>
+        </div>
+
+        <p class="auth-error" id="loginError" role="alert" hidden></p>
+
+        <button class="btn-cinematic auth-submit" id="loginSubmit" type="submit">
+          Sign in <svg class="oct" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+        </button>
+      </form>
+
+      <div class="auth-divider"><span>or</span></div>
+
+      <button class="btn-cinematic ghost auth-github" id="githubLogin" type="button">
+        <svg class="oct" aria-hidden="true"><use href="#i-github"></use></svg> Continue with GitHub
+      </button>
+
+      <p class="auth-note">
+        <svg class="oct" aria-hidden="true"><use href="#i-shield"></use></svg>
+        <span>UI prototype — any email and password sign you in. Nothing leaves this page.</span>
+      </p>
+    </div>
+
+    <p class="auth-foot">Access is limited to members of the <b>BSMS-Web-App</b> organisation.</p>
+  </div>
 </div>
-<footer class="footer"><span>BSMS WEB</span> DEVELOPER PORTAL <i>·</i> PREVIEW BUILD <span class="footer-right">© 2026 Jellyfish Jelly</span></footer>
-</main></div>
 
-<div class="modal-backdrop" id="modalBackdrop" aria-hidden="true"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><button class="modal-x" data-close><iconify-icon icon="octicon:x-16"></iconify-icon></button><div class="modal-kicker"><span class="red-line"></span> BSMS WEB / PREVIEW</div><div id="modalIcon" class="modal-icon"><iconify-icon icon="octicon:rocket-16"></iconify-icon></div><h2 id="modalTitle">Confirm deployment</h2><p id="modalDescription">Review the deployment details before continuing.</p><div class="modal-scroll" id="modalScroll"><div id="modalBody"></div><div class="modal-actions"><button class="button secondary" data-close>Cancel</button><button class="button primary" id="modalPrimary">Continue</button></div></div><div class="scroll-hint" id="scrollHint"><iconify-icon icon="octicon:chevron-down-16"></iconify-icon><span>Scroll to review all details</span></div><div class="modal-footnote">Prototype only · No live action will be performed</div></section></div>
-<div class="login-preview" id="loginPreview" aria-hidden="true"><div class="login-card"><div class="login-brand"><span class="brand-icon">B</span><div><b>BSMS Web</b><small>DEVELOPER PORTAL</small></div></div><span class="eyebrow">SECURE DEVELOPER ACCESS</span><h1>Welcome back.</h1><p>Sign in using your existing BSMS Web account.</p><label>Username<input value="leo" autocomplete="username"></label><label>Password<input type="password" value="••••••••" autocomplete="current-password"></label><button class="button primary full" id="previewSignIn">Preview dashboard</button><small class="login-note">No signup · Existing BSMS Web accounts only</small><small class="login-demo">UI DEMONSTRATION · AUTHENTICATION IS NOT CONNECTED</small></div></div><div class="toast-region" id="toastRegion" aria-live="polite"></div>
-<div class="notification-popover" id="notificationPopover"><div class="popover-head"><b>Notifications</b><button id="markRead">Mark all read</button></div><div class="notification-item"><span class="notice-dot"></span><div><b>Deployment ready</b><small>dev1 · Today at 4:18 PM</small></div></div><div class="notification-item"><span class="notice-dot muted-dot"></span><div><b>Branch access updated</b><small>dev8 assigned · Yesterday</small></div></div><div class="popover-foot">You're all caught up</div></div>
-<script src="./portal.js"></script>
-</body></html>
+<!-- ---------------------------------------------------------------- portal -->
+
+<div class="portal-shell" id="portalShell">
+
+  <nav class="glass-nav" aria-label="Portal sections">
+    <a href="#overview" class="active">Overview</a>
+    <a href="#branches">Branches</a>
+    <button class="nav-link" type="button" data-deployments>Deployments</button>
+    <a href="#limits">Limits</a>
+  </nav>
+
+  <button class="portal-user" id="userButton" type="button" title="Leo Placencia · Developer" aria-label="Account menu for Leo Placencia">LP</button>
+
+  <main id="main-wrapper">
+
+    <section class="hero reveal" id="overview">
+      <div class="hero-glow" aria-hidden="true"></div>
+
+      <div class="hero-core" aria-hidden="true">
+        <span class="core-ring ring-1"></span>
+        <span class="core-ring ring-2"></span>
+        <span class="core-ring ring-3"></span>
+        <span class="core-badge"><svg class="oct"><use href="#i-rocket"></use></svg></span>
+      </div>
+
+      <div class="hero-content stagger">
+        <span class="eyebrow"><svg class="oct"><use href="#i-shield"></use></svg> BSMS WEB / DEVELOPER WORKSPACE</span>
+        <h1>BSMS Web <span>Developer Portal</span></h1>
+        <p>Your assigned branches, their preview sites and your own rolling allowance. Pick a branch, deploy it, and keep the history one click away.</p>
+
+        <div class="hero-actions">
+          <button class="btn-cinematic" type="button" data-deployments>Recent deployments <svg class="oct"><use href="#i-history"></use></svg></button>
+          <a href="https://github.com/BSMS-Web-App/web" target="_blank" rel="noopener noreferrer" class="btn-cinematic ghost">
+            <svg class="oct"><use href="#i-github"></use></svg> Repository
+          </a>
+        </div>
+
+        <div class="hero-stats">
+          <article class="stat-card">
+            <span class="stat-icon"><svg class="oct"><use href="#i-branch"></use></svg></span>
+            <div><span>Assigned branches</span><strong id="statBranches">0</strong></div>
+          </article>
+          <article class="stat-card">
+            <span class="stat-icon"><svg class="oct"><use href="#i-rocket"></use></svg></span>
+            <div><span>Deployments this week</span><strong id="statWeekly">0<small>/0</small></strong></div>
+          </article>
+          <article class="stat-card">
+            <span class="stat-icon"><svg class="oct"><use href="#i-pulse"></use></svg></span>
+            <div><span>Success rate</span><strong id="statSuccess">0<small>%</small></strong></div>
+          </article>
+        </div>
+
+        <p class="prototype-note"><svg class="oct"><use href="#i-shield"></use></svg> UI prototype — sample data only. No deployment is sent to Vercel.</p>
+      </div>
+    </section>
+
+    <section class="portal-section" id="branches">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow"><svg class="oct"><use href="#i-branch"></use></svg> SOURCE CONTROL</span>
+          <h2>Your branches</h2>
+          <p>Branches assigned to your developer account. Each one deploys to its own preview site.</p>
+        </div>
+        <div class="section-tools">
+          <label class="search">
+            <svg class="oct"><use href="#i-search"></use></svg>
+            <input id="branchSearch" type="search" placeholder="Filter branches…" autocomplete="off" aria-label="Filter branches">
+          </label>
+          <button class="btn sec" type="button" data-deployments>
+            <svg class="oct"><use href="#i-history"></use></svg> Deployments
+          </button>
+          <button class="btn sec" id="refreshBranches" type="button">
+            <svg class="oct"><use href="#i-sync"></use></svg> Refresh
+          </button>
+        </div>
+      </div>
+      <div class="branch-grid" id="branchGrid"></div>
+    </section>
+
+    <section class="portal-section" id="limits">
+      <div class="section-head reveal">
+        <div>
+          <span class="eyebrow"><svg class="oct"><use href="#i-clock"></use></svg> ROLLING ALLOWANCE</span>
+          <h2>Deployment limits</h2>
+          <p>Your own rolling windows. They are counted per developer, so nobody else can use up your allowance.</p>
+        </div>
+      </div>
+      <article class="limits-card reveal" id="limitsCard"></article>
+    </section>
+
+    <div class="footer">© 2026 Jellyfish Jelly · BSMS Web Developer Portal</div>
+  </main>
+</div>
+
+<div class="overlay" id="modal" aria-hidden="true">
+  <div class="popup portal-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <button class="modal-close" id="modalClose" type="button" aria-label="Close">×</button>
+    <div class="modal-head">
+      <span class="modal-icon" id="modalIcon"><svg class="oct"><use href="#i-shield"></use></svg></span>
+      <div>
+        <span class="eyebrow" id="modalEyebrow">DEPLOYMENT</span>
+        <h2 id="modalTitle">Deployment</h2>
+      </div>
+    </div>
+    <p class="modal-desc" id="modalDesc"></p>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-actions" id="modalActions"></div>
+    <div class="modal-foot">Prototype only · no live Vercel request is made</div>
+  </div>
+</div>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<noscript><p class="noscript">This portal preview needs JavaScript to sign in and show deployments.</p></noscript>
+
+<script src="./portal.js?v=5"></script>
+</body>
+</html>
