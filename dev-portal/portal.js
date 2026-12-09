@@ -31,6 +31,7 @@
     },
     weeklyTotal: 0,
     weekStart: null,
+    defaultBranch: "main",
     query: "",
     loading: true,
     error: ""
@@ -80,6 +81,13 @@
   const commitUrl = (sha) => `https://github.com/BSMS-Web-App/web/commit/${encodeURIComponent(sha)}`;
   const branchUrl = (name) => `https://github.com/BSMS-Web-App/web/tree/${encodeURIComponent(name)}`;
   const previewHost = (name) => `${name}.bsms-web.com`;
+
+  // The branch site is the long-lived dev host. A build URL changes with every
+  // deployment, so it is only used when the branch has no dev host (main).
+  const previewSite = (name, fallback) => {
+    if (!name || name === state.defaultBranch) return fallback || "https://bsms-web.com";
+    return `https://${previewHost(name)}`;
+  };
 
   function initialsOf(name, login) {
     const source = String(name || login || "?").trim();
@@ -459,6 +467,7 @@
     try {
       const data = await api("/api/portal/branches");
       state.branches = (data.branches || []).map(mapBranch);
+      state.defaultBranch = data.defaultBranch || "main";
       state.error = "";
     } catch (error) {
       if (error.status === 401) {
@@ -924,7 +933,7 @@
 
     const record =
       state.deployments.find((d) => d.id === String(deployment.id)) || mapDeploymentRow(deployment);
-    const site = record.url || `https://${previewHost(branchName)}`;
+    const site = previewSite(branchName, record.url);
     const time = seconds(deployment.createdAt, deployment.readyAt);
 
     if (status === "ready") {
@@ -1053,8 +1062,8 @@
         </div>`,
       actions: [
         { label: `${oct("history")} Back to deployments`, onClick: () => openDeployments(deployView.branch) },
-        ...(d.status === "ready" && d.url
-          ? [{ label: `${oct("external")} Open website`, onClick: () => window.open(d.url, "_blank", "noopener") }]
+        ...(d.status === "ready" && d.branch
+          ? [{ label: `${oct("external")} Open website`, onClick: () => window.open(previewSite(d.branch, d.url), "_blank", "noopener") }]
           : []),
         ...(d.inspectorUrl
           ? [{ label: `${oct("external")} Vercel build`, onClick: () => window.open(d.inspectorUrl, "_blank", "noopener") }]
