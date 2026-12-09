@@ -13,6 +13,11 @@
     const API_ORIGIN = 'https://dev-api.bsms-web.com';
     const MEDIA_ORIGIN = 'https://media.bsms-web.com';
     const API_PATH = /^\/(?:api(?:\/|$)|games\/saves(?:\/|$)|raw(?:\/|$))/;
+    // Favorites and reports must come from the deployment that serves the page.
+    // The shared API host is not redeployed with every branch, so routing these
+    // endpoints there leaves favorites and message reports talking to older code
+    // that does not have the new routes.
+    const DEPLOYMENT_API_PATH = /^\/api\/(?:reports|games\/favorites)(?:\/|$)/;
     const originalFetch = window.fetch.bind(window);
 
     window.BSMS_API_ORIGIN = API_ORIGIN;
@@ -27,6 +32,10 @@
 
         const requestUrl = new URL(String(input), window.location.href);
         if (requestUrl.origin !== window.location.origin || !API_PATH.test(requestUrl.pathname)) {
+            return originalFetch(input, init);
+        }
+
+        if (DEPLOYMENT_API_PATH.test(requestUrl.pathname)) {
             return originalFetch(input, init);
         }
 
