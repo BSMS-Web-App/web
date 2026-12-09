@@ -42,7 +42,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <link rel="stylesheet" href="/css/styles.css">
 <link rel="stylesheet" href="/css/g.css">
-<link rel="stylesheet" href="/css/g-notice.css">
 <link rel="stylesheet" href="/css/g-stats.css">
 <script src="/js/legal-updates.js" defer></script>
 </head>
@@ -61,15 +60,6 @@ SPDX-License-Identifier: AGPL-3.0-only
     <p style="font-size:16px; margin-bottom:22px;">@<span id="accPopupUser">---</span></p>
     <a href="/accounts" class="btn" data-ga="games_manage_account">Manage Account</a>
     <button class="btn sec" onclick="closePopup('accountPopup')" style="border:none; margin-top:6px;">Close</button>
-  </div>
-</div>
-
-<!-- Game Vault Known Issue Notice -->
-<div id="gameNoticePopup" class="overlay" role="dialog" aria-modal="true" aria-labelledby="gameNoticeTitle" aria-describedby="gameNoticeMessage">
-  <div class="popup game-notice-popup">
-    <h2 id="gameNoticeTitle">Known Game Loading Issue</h2>
-    <p id="gameNoticeMessage">We are aware of a bug affecting many games in the Game Vault. Some games rely on additional files that are currently loading from the wrong origin, which prevents those games from working correctly. We are working hard to fix these issues. Thank you for your patience.</p>
-    <button id="gameNoticeGotIt" class="btn" type="button">Got it</button>
   </div>
 </div>
 
@@ -119,6 +109,5 @@ SPDX-License-Identifier: AGPL-3.0-only
 <script src="/js/playtime.js"></script>
 <script src="/js/game-stats.js"></script>
 <script src="/js/g.js"></script>
-<script src="/js/g-notice.js"></script>    
 </body>
 </html>
