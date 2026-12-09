@@ -10,6 +10,12 @@
       "source": "/games",
       "destination": "/g",
       "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "dev.bsms-web.com" }],
+      "destination": "/dev-portal/",
+      "permanent": false
     }
   ],
   "rewrites": [

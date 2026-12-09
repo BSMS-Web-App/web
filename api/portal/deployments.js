@@ -10,9 +10,9 @@ import { noStore, readSession, vercelConfigured } from '../../lib/portal-auth.js
 import { listDeployments } from '../../lib/portal-vercel.js';
 import { assignedBranches } from '../../lib/portal-access.js';
 
-export const HOURLY_LIMIT = Number(process.env.PORTAL_HOURLY_LIMIT || 3);
-export const DAILY_LIMIT = Number(process.env.PORTAL_DAILY_LIMIT || 10);
-export const WEEKLY_LIMIT = Number(process.env.PORTAL_WEEKLY_LIMIT || 25);
+export const HOURLY_LIMIT = Number(process.env.PORTAL_HOURLY_LIMIT || 10);
+export const DAILY_LIMIT = Number(process.env.PORTAL_DAILY_LIMIT || 20);
+export const WEEKLY_LIMIT = Number(process.env.PORTAL_WEEKLY_LIMIT || 50);
 
 export function mineSince(deployments, login, sinceMs) {
     const name = String(login || '').toLowerCase();

@@ -73,3 +73,11 @@ that is not assigned gets `403 BRANCH_NOT_ASSIGNED`. The deployment list is filt
 
 The production host and a preview host need different callback URLs. Use a second OAuth app for the
 preview host, or set `GITHUB_OAUTH_REDIRECT_URL` to the host you test with.
+
+### Production only
+`/api/portal/deploy` answers `403 PRODUCTION_ONLY` unless the request runs on the production
+deployment (`VERCEL_ENV=production`). A preview build of the portal therefore cannot start
+deployments. `PORTAL_ALLOW_PREVIEW=1` opens it on a preview build for testing only.
+
+The portal itself is served on `dev.bsms-web.com`, which points at the production deployment and
+redirects `/` to `/dev-portal/`.

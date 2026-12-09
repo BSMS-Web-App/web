@@ -14,6 +14,12 @@ import { DAILY_LIMIT, HOURLY_LIMIT, mineSince, startOfWeek, WEEKLY_LIMIT } from 
 const REF_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/;
 const SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
 
+// Deployments start only from the production site. A preview build of the
+// portal cannot start one, so a developer cannot use it as an unlimited runner.
+function deployAllowed() {
+    return process.env.VERCEL_ENV === 'production' || process.env.PORTAL_ALLOW_PREVIEW === '1';
+}
+
 export default async function handler(req, res) {
     noStore(res);
 
@@ -25,6 +31,13 @@ export default async function handler(req, res) {
 
     const session = readSession(req);
     if (!session) return res.status(401).json({ error: 'Sign in with GitHub first.', code: 'NOT_SIGNED_IN' });
+
+    if (!deployAllowed()) {
+        return res.status(403).json({
+            error: 'Deployments start from the production site only.',
+            code: 'PRODUCTION_ONLY'
+        });
+    }
 
     if (!vercelConfigured()) {
         return res.status(503).json({ error: 'Vercel is not connected yet.', code: 'VERCEL_NOT_CONFIGURED' });
