@@ -8,14 +8,23 @@
 
   const SESSION_KEY = 'bsms_auth_session';
   const SESSION_ID_KEY = 'session_id';
-  const SUPPORT_STORAGE_KEY = 'bsms_general_support_access_v1';
+  const STATUS_LABELS = {
+    open: 'Open',
+    under_review: 'Under review',
+    planned: 'Planned',
+    in_progress: 'In progress',
+    resolved: 'Resolved',
+    declined: 'Declined',
+    duplicate: 'Duplicate'
+  };
+  const CLOSED_STATUSES = new Set(['declined', 'duplicate']);
   const params = new URLSearchParams(location.search);
-  const initialType = ['bug', 'feature', 'general'].includes(params.get('type')) ? params.get('type') : null;
+  const initialType = ['bug', 'feature'].includes(params.get('type')) ? params.get('type') : null;
   const chooser = document.getElementById('contactTypeChooser');
   const authCard = document.getElementById('contactAuthCard');
   const formCard = document.getElementById('contactFormCard');
   const successCard = document.getElementById('contactSuccessCard');
-  const generalCard = document.getElementById('generalSupportCard');
+  const reportsCard = document.getElementById('myReportsCard');
   const form = document.getElementById('contactForm');
   const typeInput = document.getElementById('contactType');
   const titleInput = document.getElementById('contactTitle');
@@ -24,10 +33,10 @@
   const pageInput = document.getElementById('contactPage');
   const submitButton = document.getElementById('contactSubmit');
   const message = document.getElementById('contactMessage');
+  const reportList = document.getElementById('myReportsList');
   let activeType = null;
-  let supportAccess = null;
-  let activeConversation = null;
-  let refreshTimer = null;
+  let myReports = [];
+  let openReportId = '';
 
   function readSession() {
     try {
@@ -37,12 +46,20 @@
     } catch (_) { return null; }
   }
 
+  function sessionHeaders(json) {
+    const headers = { 'X-Session-ID': localStorage.getItem(SESSION_ID_KEY) || '' };
+    if (json) headers['Content-Type'] = 'application/json';
+    return headers;
+  }
+
   function setNotice(element, text, kind = 'error') {
+    if (!element) return;
     element.textContent = text;
     element.className = 'contact-message ' + kind;
     element.hidden = false;
   }
   function clearNotice(element) {
+    if (!element) return;
     element.hidden = true;
     element.textContent = '';
     element.className = 'contact-message';
@@ -59,13 +76,7 @@
     authCard.hidden = true;
     formCard.hidden = true;
     successCard.hidden = true;
-    generalCard.hidden = true;
 
-    if (type === 'general') {
-      generalCard.hidden = false;
-      if (supportAccess) openConversation(supportAccess.conversationId, supportAccess.accessKey).catch(() => {});
-      return;
-    }
     const session = readSession();
     if (!session) {
       authCard.hidden = false;
@@ -107,6 +118,14 @@
     }
   }
 
+  function formatTime(value) {
+    const time = Number(value || 0);
+    if (!time) return '';
+    return new Date(time).toLocaleString(undefined, {
+      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+    });
+  }
+
   async function submitReport(event) {
     event.preventDefault();
     clearNotice(message);
@@ -132,7 +151,7 @@
     try {
       const response = await fetch('/api/reports', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Session-ID': localStorage.getItem(SESSION_ID_KEY) || '' },
+        headers: sessionHeaders(true),
         body: JSON.stringify(payload)
       });
       const data = await response.json().catch(() => ({}));
@@ -142,6 +161,7 @@
       document.getElementById('contactReference').textContent = data.reportId || 'Saved';
       form.reset();
       document.getElementById('contactCharCount').textContent = '0 / 5000';
+      loadReports();
     } catch (error) {
       setNotice(message, error.message || 'Your submission could not be saved. Please try again.');
     } finally {
@@ -150,82 +170,181 @@
     }
   }
 
-  async function supportRequest(payload) {
-    const response = await fetch('/api/support-conversations', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'Support is temporarily unavailable.');
-    return data;
-  }
-
-  function saveAccess(id, key) {
-    supportAccess = { conversationId: id, accessKey: key };
-    try { localStorage.setItem(SUPPORT_STORAGE_KEY, JSON.stringify(supportAccess)); } catch (_) {}
-  }
-
-  function showCredentials(id, key) {
-    document.getElementById('supportCreatedId').textContent = id;
-    document.getElementById('supportCreatedKey').textContent = key;
-    document.getElementById('supportCredentialNotice').hidden = false;
-    document.getElementById('supportConversationStart').hidden = true;
-    document.getElementById('supportConversationView').hidden = true;
-  }
-
-  function renderConversation(conversation) {
-    activeConversation = conversation;
-    document.getElementById('supportConversationSubject').textContent = conversation.subject || 'General support';
-    document.getElementById('supportConversationMeta').textContent =
-      (conversation.status === 'closed' ? 'Closed' : 'Open') + ' · Reference ' + conversation.id;
-    const messages = document.getElementById('supportMessages');
-    messages.replaceChildren();
-    (conversation.messages || []).forEach(item => {
-      const row = document.createElement('article');
-      row.className = 'support-message ' + (item.sender === 'admin' ? 'from-admin' : 'from-visitor');
-      const header = document.createElement('div');
-      header.className = 'support-message-meta';
-      const sender = document.createElement('strong');
-      sender.textContent = item.sender === 'admin' ? (item.senderName || 'BSMS Web Admin') : 'You';
-      const time = document.createElement('time');
-      time.dateTime = new Date(Number(item.createdAt || Date.now())).toISOString();
-      time.textContent = Number(item.createdAt) ? new Date(Number(item.createdAt)).toLocaleString() : '';
-      header.append(sender, time);
-      const body = document.createElement('p');
-      body.textContent = item.body || '';
-      row.append(header, body);
-      messages.appendChild(row);
-    });
-    messages.scrollTop = messages.scrollHeight;
-    const closed = conversation.status === 'closed';
-    document.getElementById('supportReply').disabled = closed;
-    document.getElementById('supportReplyButton').disabled = closed;
-    document.getElementById('supportReplyButton').textContent = closed ? 'Conversation closed' : 'Send message';
-    document.getElementById('supportConversationView').hidden = false;
-    document.getElementById('supportConversationStart').hidden = true;
-    document.getElementById('supportCredentialNotice').hidden = true;
-  }
-
-  async function openConversation(id, key) {
-    const data = await supportRequest({ action: 'get', conversationId: id, accessKey: key });
-    saveAccess(id, key);
-    renderConversation(data.conversation);
-    if (refreshTimer) clearInterval(refreshTimer);
-    refreshTimer = setInterval(refreshConversation, 15000);
-  }
-
-  async function refreshConversation() {
-    if (!supportAccess || !activeConversation) return;
+  async function loadReports() {
+    if (!readSession() || !reportsCard) return;
+    reportsCard.hidden = false;
+    clearNotice(document.getElementById('myReportsMessage'));
+    if (!myReports.length) {
+      reportList.replaceChildren(createEmpty('Loading your submissions…'));
+    }
     try {
-      const data = await supportRequest({ action: 'get', ...supportAccess });
-      const oldCount = (activeConversation.messages || []).length;
-      renderConversation(data.conversation);
-      if ((data.conversation.messages || []).length > oldCount) {
-        const messages = document.getElementById('supportMessages');
-        messages.scrollTop = messages.scrollHeight;
+      const response = await fetch('/api/reports', { headers: sessionHeaders(false), cache: 'no-store' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Your reports could not be loaded.');
+      myReports = Array.isArray(data.reports) ? data.reports : [];
+      renderReports();
+    } catch (error) {
+      if (!myReports.length) {
+        reportList.replaceChildren(createEmpty('Your reports could not be loaded. Please try again.'));
       }
-    } catch (_) {}
+      setNotice(document.getElementById('myReportsMessage'), error.message);
+    }
+  }
+
+  function createEmpty(text) {
+    const empty = document.createElement('p');
+    empty.className = 'contact-reports-empty';
+    empty.textContent = text;
+    return empty;
+  }
+
+  function messageRow(item) {
+    const row = document.createElement('article');
+    row.className = 'contact-report-message ' + (item.sender === 'staff' ? 'from-staff' : 'from-reporter');
+    const head = document.createElement('div');
+    head.className = 'contact-report-message-meta';
+    const who = document.createElement('strong');
+    who.textContent = item.sender === 'staff' ? (item.senderName || 'BSMS Web team') : 'You';
+    head.appendChild(who);
+    const time = formatTime(item.createdAt);
+    if (time) {
+      const stamp = document.createElement('time');
+      stamp.dateTime = new Date(Number(item.createdAt)).toISOString();
+      stamp.textContent = time;
+      head.appendChild(stamp);
+    }
+    const body = document.createElement('p');
+    body.textContent = item.body || '';
+    row.append(head, body);
+    return row;
+  }
+
+  function replyForm(report) {
+    const closed = CLOSED_STATUSES.has(report.status);
+    if (closed) {
+      const note = document.createElement('p');
+      note.className = 'contact-report-note';
+      note.textContent = 'The BSMS Web team closed this submission. You cannot add new messages.';
+      return note;
+    }
+    const wrapper = document.createElement('form');
+    wrapper.className = 'contact-report-reply';
+    const label = document.createElement('label');
+    label.className = 'sr-only';
+    label.textContent = 'Write a message';
+    const input = document.createElement('textarea');
+    input.rows = 3;
+    input.maxLength = 2000;
+    input.required = true;
+    input.placeholder = 'Write a message to the BSMS Web team…';
+    label.appendChild(input);
+    const actions = document.createElement('div');
+    actions.className = 'contact-report-reply-actions';
+    const status = document.createElement('span');
+    status.className = 'contact-report-reply-status';
+    const send = document.createElement('button');
+    send.type = 'submit';
+    send.className = 'contact-primary contact-report-send';
+    send.textContent = 'Send message';
+    actions.append(status, send);
+    wrapper.append(label, actions);
+    wrapper.addEventListener('submit', async event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      send.disabled = true;
+      status.textContent = 'Sending…';
+      try {
+        const response = await fetch('/api/reports', {
+          method: 'POST',
+          headers: sessionHeaders(true),
+          body: JSON.stringify({ action: 'reply', reportId: report.id, message: text })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Your message could not be sent.');
+        status.textContent = '';
+        openReportId = report.id;
+        await loadReports();
+      } catch (error) {
+        status.textContent = error.message;
+        send.disabled = false;
+      }
+    });
+    return wrapper;
+  }
+
+  function renderReports() {
+    reportList.replaceChildren();
+    if (!myReports.length) {
+      reportList.replaceChildren(createEmpty('You have not sent a bug report or feature request yet.'));
+      return;
+    }
+    myReports.forEach(report => {
+      const card = document.createElement('article');
+      card.className = 'contact-report';
+      const open = report.id === openReportId;
+      if (open) card.classList.add('open');
+
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'contact-report-head';
+      head.setAttribute('aria-expanded', String(open));
+
+      const type = document.createElement('span');
+      type.className = 'contact-report-type ' + (report.type === 'feature' ? 'is-feature' : 'is-bug');
+      type.textContent = report.type === 'feature' ? 'Feature request' : 'Bug report';
+
+      const title = document.createElement('strong');
+      title.textContent = report.title || 'Untitled submission';
+
+      const status = document.createElement('span');
+      status.className = 'contact-report-status';
+      status.dataset.status = report.status || 'open';
+      status.textContent = STATUS_LABELS[report.status] || 'Open';
+
+      const meta = document.createElement('span');
+      meta.className = 'contact-report-meta';
+      const replies = (report.messages || []).length;
+      meta.textContent = formatTime(report.lastMessageAt || report.createdAt) +
+        ' · ' + (replies === 1 ? '1 message' : replies + ' messages');
+
+      head.append(type, title, status, meta);
+      head.addEventListener('click', () => {
+        openReportId = open ? '' : report.id;
+        renderReports();
+      });
+      card.appendChild(head);
+
+      if (!open) {
+        reportList.appendChild(card);
+        return;
+      }
+
+      const body = document.createElement('div');
+      body.className = 'contact-report-body';
+      const description = document.createElement('p');
+      description.className = 'contact-report-description';
+      description.textContent = report.description || '';
+      body.appendChild(description);
+      if (report.steps) {
+        const steps = document.createElement('pre');
+        steps.className = 'contact-report-steps';
+        steps.textContent = report.steps;
+        body.appendChild(steps);
+      }
+      const thread = document.createElement('div');
+      thread.className = 'contact-report-thread';
+      const messages = report.messages || [];
+      if (!messages.length) {
+        thread.appendChild(createEmpty('No messages yet. Add one below.'));
+      } else {
+        messages.forEach(item => thread.appendChild(messageRow(item)));
+      }
+      body.appendChild(thread);
+      body.appendChild(replyForm(report));
+      card.appendChild(body);
+      reportList.appendChild(card);
+    });
   }
 
   document.querySelectorAll('#contactTypeChooser .contact-type').forEach(button => {
@@ -241,106 +360,17 @@
     clearNotice(message);
     titleInput.focus();
   });
-  document.getElementById('supportBackToTypes').addEventListener('click', () => {
-    activeType = null;
-    chooser.hidden = false;
-    authCard.hidden = true;
-    formCard.hidden = true;
+  document.getElementById('contactViewReports').addEventListener('click', () => {
     successCard.hidden = true;
-    generalCard.hidden = true;
-    document.querySelectorAll('#contactTypeChooser .contact-type').forEach(button => {
-      button.classList.remove('active');
-      button.setAttribute('aria-pressed', 'false');
-    });
+    reportsCard.hidden = false;
+    activeType = null;
+    chooser.hidden = true;
+    formCard.hidden = true;
+    openReportId = myReports[0]?.id || '';
+    renderReports();
+    reportsCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-
-  document.getElementById('supportStartForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    const notice = document.getElementById('supportStartMessage');
-    clearNotice(notice);
-    const button = document.getElementById('supportStartButton');
-    button.disabled = true;
-    button.textContent = 'Starting…';
-    try {
-      const data = await supportRequest({
-        action: 'create',
-        subject: document.getElementById('supportSubject').value.trim(),
-        message: document.getElementById('supportFirstMessage').value.trim()
-      });
-      saveAccess(data.conversation.id, data.accessKey);
-      showCredentials(data.conversation.id, data.accessKey);
-      document.getElementById('supportStartForm').reset();
-    } catch (error) {
-      setNotice(notice, error.message);
-    } finally {
-      button.disabled = false;
-      button.textContent = 'Start support conversation';
-    }
-  });
-
-  document.getElementById('supportResumeForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    const notice = document.getElementById('supportResumeMessage');
-    clearNotice(notice);
-    try {
-      await openConversation(
-        document.getElementById('supportResumeId').value.trim(),
-        document.getElementById('supportResumeKey').value.trim()
-      );
-    } catch (error) {
-      setNotice(notice, error.message);
-    }
-  });
-
-  document.getElementById('supportContinueButton').addEventListener('click', async () => {
-    if (!supportAccess) return;
-    try {
-      await openConversation(supportAccess.conversationId, supportAccess.accessKey);
-    } catch (error) {
-      setNotice(document.getElementById('supportResumeMessage'), error.message);
-      document.getElementById('supportCredentialNotice').hidden = true;
-      document.getElementById('supportConversationStart').hidden = false;
-    }
-  });
-
-  document.getElementById('supportReplyForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!supportAccess) return;
-    const input = document.getElementById('supportReply');
-    const status = document.getElementById('supportReplyStatus');
-    const button = document.getElementById('supportReplyButton');
-    const text = input.value.trim();
-    if (!text) return;
-    button.disabled = true;
-    status.textContent = 'Sending…';
-    try {
-      const data = await supportRequest({ action: 'send', ...supportAccess, message: text });
-      input.value = '';
-      renderConversation(data.conversation);
-      status.textContent = '';
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      if (activeConversation?.status !== 'closed') button.disabled = false;
-    }
-  });
-
-  document.querySelectorAll('[data-copy-target]').forEach(button => {
-    button.addEventListener('click', async () => {
-      const value = document.getElementById(button.dataset.copyTarget)?.textContent || '';
-      try {
-        await navigator.clipboard.writeText(value);
-        button.textContent = 'Copied';
-        setTimeout(() => { button.textContent = 'Copy'; }, 1500);
-      } catch (_) {
-        button.textContent = 'Select and copy';
-      }
-    });
-  });
-
-  document.getElementById('supportShowCredentials').addEventListener('click', () => {
-    if (supportAccess) showCredentials(supportAccess.conversationId, supportAccess.accessKey);
-  });
+  document.getElementById('myReportsRefresh').addEventListener('click', loadReports);
 
   if (initialType) setType(initialType);
   else {
@@ -348,15 +378,10 @@
     authCard.hidden = true;
     formCard.hidden = true;
     successCard.hidden = true;
-    generalCard.hidden = true;
   }
 
-  try {
-    const saved = JSON.parse(localStorage.getItem(SUPPORT_STORAGE_KEY) || 'null');
-    if (saved?.conversationId && saved?.accessKey) {
-      supportAccess = saved;
-      if (initialType === 'general') openConversation(saved.conversationId, saved.accessKey).catch(() => {});
-    }
-  } catch (_) {}
-  window.addEventListener('beforeunload', () => { if (refreshTimer) clearInterval(refreshTimer); });
+  if (readSession()) {
+    loadReports();
+    window.addEventListener('focus', loadReports);
+  }
 })();

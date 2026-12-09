@@ -940,6 +940,31 @@ const Admin = {
                 steps.append(label, body);
                 card.appendChild(steps);
             }
+            const threadItems = Object.values(report.messages || {})
+                .filter(item => item && typeof item === 'object')
+                .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+            if (threadItems.length) {
+                const thread = document.createElement('div');
+                thread.style.cssText = 'display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border);padding-top:12px;';
+                const threadLabel = document.createElement('strong');
+                threadLabel.textContent = 'Conversation with the submitter';
+                threadLabel.style.cssText = 'font-size:12px;color:var(--fg2);letter-spacing:.04em;text-transform:uppercase;';
+                thread.appendChild(threadLabel);
+                threadItems.forEach(item => {
+                    const staff = item.sender === 'staff';
+                    const row = document.createElement('div');
+                    row.style.cssText = 'max-width:min(88%,680px);align-self:' + (staff ? 'flex-end' : 'flex-start') + ';padding:10px 13px;border-radius:12px;border:1px solid ' + (staff ? 'rgba(187,0,30,.42)' : 'var(--border)') + ';background:' + (staff ? 'rgba(187,0,30,.11)' : 'rgba(255,255,255,.045)') + ';';
+                    const itemMeta = document.createElement('div');
+                    itemMeta.style.cssText = 'font-size:11px;color:var(--fg2);margin-bottom:4px;';
+                    itemMeta.textContent = (staff ? (item.senderName || 'Staff') : 'Submitter') + ' · ' + (item.createdAt ? new Date(Number(item.createdAt)).toLocaleString() : 'No date');
+                    const itemBody = document.createElement('div');
+                    itemBody.textContent = item.body || '';
+                    itemBody.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;';
+                    row.append(itemMeta, itemBody);
+                    thread.appendChild(row);
+                });
+                card.appendChild(thread);
+            }
             const controls = document.createElement('div');
             controls.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border-top:1px solid var(--border);padding-top:14px;';
             const statusLabel = document.createElement('label');
@@ -968,9 +993,25 @@ const Admin = {
             notes.readOnly = !canManage;
             notesLabel.appendChild(notes);
             controls.append(statusLabel, notesLabel);
+            if (canManage) {
+                const replyLabel = document.createElement('label');
+                replyLabel.textContent = 'Reply to submitter';
+                replyLabel.style.cssText = 'display:flex;flex-direction:column;gap:6px;color:var(--fg2);font-size:12px;font-weight:700;';
+                const reply = document.createElement('textarea');
+                reply.id = 'report-reply-' + report.id;
+                reply.rows = 2;
+                reply.maxLength = 2000;
+                reply.placeholder = 'Visible to the submitter on the support page';
+                replyLabel.appendChild(reply);
+                controls.appendChild(replyLabel);
+            }
             const actions = document.createElement('div');
             actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;';
             if (canManage) {
+                const send = document.createElement('button');
+                send.className = 'btn sec sm';
+                send.textContent = 'Send reply';
+                send.addEventListener('click', () => this.replyReport(report.id));
                 const save = document.createElement('button');
                 save.className = 'btn';
                 save.textContent = 'Save changes';
@@ -979,7 +1020,7 @@ const Admin = {
                 remove.className = 'btn warn sm';
                 remove.textContent = 'Delete';
                 remove.addEventListener('click', () => this.removeReport(report.id));
-                actions.append(save, remove);
+                actions.append(send, save, remove);
             } else {
                 actions.textContent = 'Read-only';
                 actions.style.color = 'var(--fg2)';
@@ -998,6 +1039,19 @@ const Admin = {
             await this.apiCall('updateReport', { reportId, status, adminNotes });
             await this.loadReports();
         } catch (error) {}
+    },
+
+    replyReport: async function(reportId) {
+        if (this.callerRole !== 'owner' && this.callerRole !== 'admin') return;
+        const input = document.getElementById('report-reply-' + reportId);
+        const message = (input?.value || '').trim();
+        if (!message) return;
+        try {
+            await this.apiCall('replyReport', { reportId, message });
+            await this.loadReports();
+        } catch (error) {
+            alert('Error sending reply: ' + error.message);
+        }
     },
 
     removeReport: async function(reportId) {
