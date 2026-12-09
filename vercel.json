@@ -1,27 +1,15 @@
 {
   "cleanUrls": true,
-  "redirects": [
+  "routes": [
+    { "src": "^/account/?$", "status": 308, "headers": { "Location": "/accounts" } },
+    { "src": "^/games/?$", "status": 308, "headers": { "Location": "/g" } },
     {
-      "source": "/account",
-      "destination": "/accounts",
-      "permanent": true
-    },
-    {
-      "source": "/games",
-      "destination": "/g",
-      "permanent": true
-    }
-  ],
-  "rewrites": [
-    {
-      "source": "/g/:gameSlug",
-      "destination": "/game-player?slug=:gameSlug"
-    },
-    {
-      "source": "/",
+      "src": "^/$",
       "has": [{ "type": "host", "value": "dev.bsms-web.com" }],
-      "destination": "/dev-portal/"
-    }
+      "dest": "/dev-portal/"
+    },
+    { "src": "^/g/([^/]+)/?$", "dest": "/game-player?slug=$1&gameSlug=$1" },
+    { "handle": "filesystem" }
   ],
   "git": {
     "deploymentEnabled": false
