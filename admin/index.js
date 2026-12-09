@@ -883,7 +883,7 @@ const Admin = {
         const filtered = this.reportsCache.filter(report => {
             if (this.reportFilter !== 'all' && report.type !== this.reportFilter) return false;
             if (statusFilter !== 'all' && (report.status || 'open') !== statusFilter) return false;
-            const haystack = [report.title, report.description, report.category, report.reporterUsername, report.reporterDisplayName, report.page].join(' ').toLowerCase();
+            const haystack = [report.title, report.description, report.category, report.reporterUsername, report.reporterDisplayName, report.page, report.reason, report.message && report.message.senderName, report.message && report.message.text].join(' ').toLowerCase();
             return !query || haystack.includes(query);
         });
         list.replaceChildren();
@@ -898,7 +898,7 @@ const Admin = {
             const card = document.createElement('article');
             card.style.cssText = 'background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:clamp(16px,3vw,22px);display:flex;flex-direction:column;gap:12px;';
             const type = document.createElement('div');
-            type.textContent = report.type === 'feature' ? 'FEATURE REQUEST' : 'BUG REPORT';
+            type.textContent = report.type === 'feature' ? 'FEATURE REQUEST' : report.type === 'message' ? 'MESSAGE REPORT' : 'BUG REPORT';
             type.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.06em;color:' + (report.type === 'feature' ? 'var(--accent,#a78bfa)' : 'var(--red)') + ';';
             const title = document.createElement('h2');
             title.textContent = report.title || 'Untitled submission';
@@ -910,6 +910,29 @@ const Admin = {
             description.textContent = report.description || '';
             description.style.cssText = 'line-height:1.65;overflow-wrap:anywhere;white-space:pre-wrap;';
             card.append(type, title, meta, description);
+            if (report.message) {
+                const msg = report.message;
+                const reasons = {
+                    harassment: 'Harassment or bullying', spam: 'Spam or flooding', hate: 'Hateful content',
+                    sexual: 'Sexual content', violence: 'Violence or threats', personal_info: 'Shares private information',
+                    impersonation: 'Impersonation', other: 'Other'
+                };
+                const block = document.createElement('div');
+                block.style.cssText = 'background:var(--panel-alt);padding:12px 14px;border-radius:10px;border-left:3px solid var(--red);display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere;';
+                const reason = document.createElement('div');
+                const reasonLabel = document.createElement('strong');
+                reasonLabel.textContent = 'Reason: ';
+                reason.append(reasonLabel, document.createTextNode(reasons[msg.reason || report.reason] || report.reason || 'Not stated'));
+                const sender = document.createElement('div');
+                sender.textContent = 'Sender: ' + (msg.senderName || 'Unknown user') + ' (' + (msg.senderUid || 'unknown') + ')';
+                const convo = document.createElement('div');
+                convo.textContent = 'Conversation: ' + (msg.conversationName || 'Untitled') + ' · ' + (msg.conversationType || 'dms') + ' · ' + (msg.conversationId || '') + ' · message ' + (msg.id || '');
+                const quote = document.createElement('div');
+                quote.textContent = msg.text || '(no text in this message)';
+                quote.style.cssText = 'white-space:pre-wrap;padding:8px 10px;background:var(--panel);border-radius:8px;';
+                block.append(reason, sender, convo, quote);
+                card.appendChild(block);
+            }
             if (report.page) {
                 const page = document.createElement('div');
                 page.textContent = 'Page: ' + report.page;

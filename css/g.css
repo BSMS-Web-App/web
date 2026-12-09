@@ -179,6 +179,28 @@ html, body {
   margin-bottom: 14px;
 }
 .game-thumb.image-failed { display: none; }
+.fav-btn {
+  position: absolute; top: 10px; right: 10px; z-index: 2;
+  width: 44px; height: 44px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  border: 2px solid var(--border); background: rgba(0, 0, 0, 0.55);
+  color: var(--fg); font-size: 22px; line-height: 1; cursor: pointer;
+  transition: transform .15s, border-color .15s, color .15s, background .15s;
+}
+.fav-btn:hover { border-color: var(--red); transform: scale(1.08); }
+.fav-btn:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.fav-btn.active { color: #f5b301; border-color: var(--red); background: rgba(var(--theme-rgb), 0.18); }
+body.light-mode .fav-btn { background: rgba(255, 255, 255, 0.9); color: #1c1e21; }
+.fav-filter-btn.active { background: var(--red); border-color: var(--red); color: #fff; }
+.fav-toast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 4000;
+  transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  max-width: min(420px, 90vw); padding: 12px 18px; border-radius: 12px;
+  background: var(--bg); border: 2px solid var(--red); color: var(--fg);
+  font-family: var(--font); font-size: 18px; line-height: 1.4; text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); transition: opacity .2s, transform .2s;
+}
+.fav-toast.show { opacity: 1; transform: translate(-50%, 0); }
 .game-source {
   display: block;
   color: var(--fg2);

@@ -178,6 +178,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <button class="status-filter-btn active" onclick="Admin.setReportFilter('all', this)">All</button>
     <button class="status-filter-btn" onclick="Admin.setReportFilter('bug', this)">Bug reports</button>
     <button class="status-filter-btn" onclick="Admin.setReportFilter('feature', this)">Feature requests</button>
+    <button class="status-filter-btn" onclick="Admin.setReportFilter('message', this)">Message reports</button>
     <label for="report-status-filter" style="color:var(--fg2);font-size:12px;font-weight:bold;margin-left:8px;">Status:</label>
     <select id="report-status-filter" onchange="Admin.renderReports()" style="max-width:190px;">
       <option value="all">All statuses</option><option value="open">Open</option><option value="under_review">Under review</option><option value="planned">Planned</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option><option value="declined">Declined</option><option value="duplicate">Duplicate</option>
