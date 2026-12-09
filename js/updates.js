@@ -459,6 +459,13 @@
             viewed.addEventListener('click', markViewed);
             actions.appendChild(viewed);
 
+            const later = document.createElement('button');
+            later.type = 'button';
+            later.className = 'bsms-secondary';
+            later.textContent = 'Later';
+            later.addEventListener('click', deferUpdates);
+            actions.appendChild(later);
+
             return;
         }
 
@@ -689,7 +696,18 @@
         const documentBody = document.createElement('div');
         documentBody.className = 'bsms-review-content bsms-release-markdown';
         documentBody.style.cssText = 'overflow:auto;padding:22px 26px;color:var(--bsms-fg2);line-height:1.7;';
-        documentBody.innerHTML = documentContent ? markdownToHTML(documentContent) : '<p>This policy has not yet been republished in the editable policy system. The currently published page remains available at <a href="' + (key === 'terms' ? '/terms' : '/privacy') + '" target="_blank" rel="noopener noreferrer">the policy page</a>.</p>';
+        if (documentContent) {
+            documentBody.innerHTML = markdownToHTML(documentContent);
+        } else {
+            // Until an owner republishes a policy, show the policy page itself
+            // instead of a dead end, so the acknowledgement stays reviewable.
+            documentBody.style.cssText = 'flex:1 1 auto;display:flex;min-height:0;padding:0;overflow:hidden;';
+            const frame = document.createElement('iframe');
+            frame.className = 'bsms-frame';
+            frame.title = title;
+            frame.src = (key === 'terms' ? '/terms' : '/privacy') + '?embed=1';
+            documentBody.appendChild(frame);
+        }
         panel.append(bar, documentBody);
         reviewLayer.appendChild(panel);
         shadowRoot.appendChild(reviewLayer);
@@ -773,6 +791,16 @@
         }
     });
     window.addEventListener('focus', checkUpdates);
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !overlay) return;
+        if (reviewLayer) {
+            closeDocument();
+            return;
+        }
+        // A required policy acceptance is deliberate; only release news can be
+        // postponed, so a failed save can never trap the page.
+        if (!currentLegal?.needsAcceptance) deferUpdates();
+    });
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', checkUpdates, { once: true });
