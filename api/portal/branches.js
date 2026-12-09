@@ -7,6 +7,7 @@
  */
 
 import { githubFetch, noStore, readSession, REPO_FULL } from '../../lib/portal-auth.js';
+import { assignedBranches, isDeveloper } from '../../lib/portal-access.js';
 
 const MAX_BRANCHES = 30;
 
@@ -35,6 +36,13 @@ export default async function handler(req, res) {
     const session = readSession(req);
     if (!session) return res.status(401).json({ error: 'Sign in with GitHub first.', code: 'NOT_SIGNED_IN' });
 
+    if (!isDeveloper(session.login)) {
+        return res.status(403).json({
+            error: 'Your GitHub account is not on the developer list. Ask for an assigned branch.',
+            code: 'NOT_ASSIGNED'
+        });
+    }
+
     try {
         const listResponse = await githubFetch('/repos/' + REPO_FULL + '/branches?per_page=' + MAX_BRANCHES, session.token);
         if (!listResponse.ok) {
@@ -42,9 +50,14 @@ export default async function handler(req, res) {
             return res.status(status).json({ error: 'GitHub rejected the branch request.', code: 'GITHUB_ERROR' });
         }
 
-        const list = await listResponse.json();
+        const all = await listResponse.json();
         const repoResponse = await githubFetch('/repos/' + REPO_FULL, session.token);
         const repo = repoResponse.ok ? await repoResponse.json() : {};
+
+        const allowed = assignedBranches(session.login);
+        const list = allowed === null
+            ? all
+            : all.filter((branch) => allowed.includes(String(branch.name).toLowerCase()));
 
         const branches = await Promise.all(list.map(async (branch) => {
             const commitResponse = await githubFetch(

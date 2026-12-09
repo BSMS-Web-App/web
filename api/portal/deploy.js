@@ -8,6 +8,7 @@
 
 import { noStore, readSession, vercelConfigured } from '../../lib/portal-auth.js';
 import { createDeployment, listDeployments } from '../../lib/portal-vercel.js';
+import { canUseBranch } from '../../lib/portal-access.js';
 import { DAILY_LIMIT, HOURLY_LIMIT, mineSince, startOfWeek, WEEKLY_LIMIT } from './deployments.js';
 
 const REF_PATTERN = /^[A-Za-z0-9._/-]{1,200}$/;
@@ -35,6 +36,13 @@ export default async function handler(req, res) {
 
     if (!REF_PATTERN.test(ref)) return res.status(400).json({ error: 'Pick a valid branch.' });
     if (sha && !SHA_PATTERN.test(sha)) return res.status(400).json({ error: 'The commit is not a valid SHA.' });
+
+    if (!canUseBranch(session.login, ref)) {
+        return res.status(403).json({
+            error: 'That branch is not assigned to your account.',
+            code: 'BRANCH_NOT_ASSIGNED'
+        });
+    }
 
     try {
         const now = Date.now();

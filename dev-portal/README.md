@@ -39,13 +39,24 @@ Vercel token to the browser.
 | `/api/portal/auth-callback` | GET | Exchanges the code, reads `permissions.push` on BSMS-Web-App/web, sets the session |
 | `/api/portal/session` | GET | Tells the page who is signed in |
 | `/api/portal/logout` | POST | Clears the session cookie |
-| `/api/portal/branches` | GET | Branch list with the latest commit of each branch |
+| `/api/portal/branches` | GET | Branch list with the latest commit of each branch, limited to the assigned branches |
 | `/api/portal/deployments` | GET | Deployment list and the weekly allowance |
 | `/api/portal/deploy` | POST | Starts a preview deployment for `{ "ref": "dev8" }` |
 | `/api/portal/deployment?id=` | GET | One deployment, to follow a build to the end |
 
 The session is a signed and encrypted cookie. It holds the GitHub login, the avatar and the
 GitHub token, and it expires after 8 hours. Sign-out clears it.
+
+### Assigned branches
+`lib/portal-access.js` holds the only developer logins and the branches each one may use. A login
+that is not listed gets `403 NOT_ASSIGNED` from `/api/portal/branches`, and a deploy for a branch
+that is not assigned gets `403 BRANCH_NOT_ASSIGNED`. The deployment list is filtered the same way.
+
+| GitHub login | Branches |
+| --- | --- |
+| `JellyfishJelly13` | All |
+| `ticklepickle42` | `dev3`, `dev5` |
+| `JustRedBacon` | `dev4`, `dev6` |
 
 ### Setup
 1. Create a GitHub OAuth app. Set **Authorization callback URL** to the matching host, for example

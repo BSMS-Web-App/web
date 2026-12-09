@@ -8,6 +8,7 @@
 
 import { noStore, readSession, vercelConfigured } from '../../lib/portal-auth.js';
 import { listDeployments } from '../../lib/portal-vercel.js';
+import { assignedBranches } from '../../lib/portal-access.js';
 
 export const HOURLY_LIMIT = Number(process.env.PORTAL_HOURLY_LIMIT || 3);
 export const DAILY_LIMIT = Number(process.env.PORTAL_DAILY_LIMIT || 10);
@@ -52,8 +53,13 @@ export default async function handler(req, res) {
         const thisWeek = deployments.filter((item) => (item.createdAt || 0) >= weekStart);
         const weeklyUsed = mineSince(deployments, session.login, weekStart);
 
+        const allowed = assignedBranches(session.login);
+        const visible = allowed === null
+            ? deployments
+            : deployments.filter((item) => allowed.includes(String(item.branch).toLowerCase()));
+
         return res.status(200).json({
-            deployments,
+            deployments: visible,
             allowance: {
                 limit: WEEKLY_LIMIT,
                 used: weeklyUsed,
