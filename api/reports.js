@@ -13,7 +13,9 @@ const REPORTS_PATH = '/reports';
 const MAX_TITLE = 120;
 const MAX_DESCRIPTION = 5000;
 const MAX_STEPS = 2500;
+const MAX_MESSAGE = 2000;
 const SUBMISSION_COOLDOWN_MS = 60 * 1000;
+const REPLY_COOLDOWN_MS = 5 * 1000;
 
 async function getUserBySession(sessionId) {
     if (!sessionId || !db) return null;
@@ -31,6 +33,100 @@ function cleanText(value, maxLength) {
     return typeof value === 'string' ? value.trim().slice(0, maxLength) : '';
 }
 
+function sortMessages(messages) {
+    return Object.values(messages || {})
+        .filter(message => message && typeof message === 'object')
+        .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+        .map(message => ({
+            id: message.id || '',
+            sender: message.sender === 'staff' ? 'staff' : 'reporter',
+            senderName: String(message.senderName || '').slice(0, 80),
+            body: String(message.body || ''),
+            createdAt: Number(message.createdAt || 0)
+        }));
+}
+
+// The submitter never sees staff notes, the reporter UID or internal fields.
+function publicReport(report) {
+    return {
+        id: report.id || '',
+        type: report.type === 'feature' ? 'feature' : 'bug',
+        title: report.title || '',
+        category: report.category || 'other',
+        description: report.description || '',
+        page: report.page || '',
+        steps: report.steps || '',
+        status: report.status || 'open',
+        createdAt: Number(report.createdAt || 0),
+        updatedAt: Number(report.updatedAt || report.createdAt || 0),
+        lastMessageAt: Number(report.lastMessageAt || 0),
+        messages: sortMessages(report.messages)
+    };
+}
+
+async function listOwnReports(res, user) {
+    try {
+        const snapshot = await db.ref(REPORTS_PATH).once('value');
+        const reports = Object.values(snapshot.val() || {})
+            .filter(report => report && typeof report === 'object' && report.reporterUid === user.uid)
+            .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+            .map(publicReport);
+        return res.status(200).json({ reports });
+    } catch (error) {
+        console.error('[BSMS Web :: Reports] Listing failed:', error?.message || error);
+        return res.status(500).json({ error: 'Your reports could not be loaded right now.' });
+    }
+}
+
+async function replyToReport(res, user, payload) {
+    const reportId = payload.reportId;
+    if (typeof reportId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(reportId)) {
+        return res.status(400).json({ error: 'Invalid report reference.' });
+    }
+    const body = typeof payload.message === 'string' ? payload.message.trim() : '';
+    if (!body) return res.status(400).json({ error: 'Write a message before sending.' });
+    if (body.length > MAX_MESSAGE) return res.status(400).json({ error: 'Messages must be 2,000 characters or fewer.' });
+
+    try {
+        const ref = db.ref(REPORTS_PATH + '/' + reportId);
+        const snapshot = await ref.once('value');
+        const report = snapshot.val();
+        if (!report || report.reporterUid !== user.uid) {
+            return res.status(404).json({ error: 'We could not find that submission.' });
+        }
+        if (report.status === 'declined' || report.status === 'duplicate') {
+            return res.status(409).json({ error: 'This submission is closed for new messages.' });
+        }
+        const now = Date.now();
+        if (now - Number(report.lastReporterMessageAt || 0) < REPLY_COOLDOWN_MS) {
+            return res.status(429).json({ error: 'Please wait a moment before sending another message.' });
+        }
+        const moderation = await moderateContent(body);
+        if (moderation.flagged) {
+            return res.status(400).json({ error: moderation.reason || 'This message could not be accepted by the content filter.' });
+        }
+
+        const messageId = 'm_' + crypto.randomBytes(10).toString('hex');
+        await db.ref(REPORTS_PATH + '/' + reportId + '/messages/' + messageId).set({
+            id: messageId,
+            sender: 'reporter',
+            body,
+            createdAt: now
+        });
+        await ref.update({
+            updatedAt: now,
+            lastMessageAt: now,
+            lastMessageBy: 'reporter',
+            lastReporterMessageAt: now
+        });
+        const refreshed = await ref.once('value');
+        return res.status(201).json({ success: true, report: publicReport(refreshed.val() || {}) });
+    } catch (error) {
+        console.error('[BSMS Web :: Reports] Reply failed:', error?.message || error);
+        return res.status(500).json({ error: 'Your message could not be sent right now.' });
+    }
+}
+
 async function moderateSubmission(values) {
     const combined = [values.title, values.description, values.steps].filter(Boolean).join('\n\n');
     const result = await moderateContent(combined);
@@ -45,13 +141,17 @@ async function moderateSubmission(values) {
 
 export default async function handler(req, res) {
     if (!handleApiCors(req, res)) return;
-    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
     if (!db) return res.status(500).json({ error: 'The database is unavailable.' });
 
     const user = await getUserBySession(req.headers['x-session-id']);
-    if (!user) return res.status(401).json({ error: 'Please sign in to submit a report or feature request.' });
+    if (!user) return res.status(401).json({ error: 'Please sign in to view or submit reports and feature requests.' });
+
+    if (req.method === 'GET') return listOwnReports(res, user);
+    if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
 
     const payload = req.body || {};
+    if (payload.action === 'reply') return replyToReport(res, user, payload);
+
     const type = payload.type === 'feature' ? 'feature' : payload.type === 'bug' ? 'bug' : '';
     const title = cleanText(payload.title, MAX_TITLE);
     const category = cleanText(payload.category, 40);
