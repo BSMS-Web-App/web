@@ -4,17 +4,19 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import { db } from './db.js';
+
 export const LEGAL_POLICY_VERSIONS = Object.freeze({
     terms: '1.0.1',
     privacy: '1.0.2'
 });
 
-export function getLegalPolicyStatus(account = {}) {
+export function getLegalPolicyStatus(account = {}, versions = LEGAL_POLICY_VERSIONS) {
     const accepted = account.legalAcceptance || {};
     const policies = {};
 
-    for (const key of Object.keys(LEGAL_POLICY_VERSIONS)) {
-        const currentVersion = LEGAL_POLICY_VERSIONS[key];
+    for (const key of Object.keys(versions)) {
+        const currentVersion = versions[key];
         const record = accepted[key] || {};
         const acceptedVersion = typeof record.version === 'string' ? record.version : null;
         const required = acceptedVersion !== currentVersion;
@@ -35,6 +37,24 @@ export function getLegalPolicyStatus(account = {}) {
     };
 }
 
-export function legalAcceptanceRequired(account = {}) {
-    return getLegalPolicyStatus(account).needsAcceptance;
+export async function getCurrentLegalPolicyVersions() {
+    const snapshot = await db.ref('/updates/policies').once('value');
+    const stored = snapshot.val() || {};
+    return {
+        terms: typeof stored.terms?.version === 'string' && stored.terms.version
+            ? stored.terms.version : LEGAL_POLICY_VERSIONS.terms,
+        privacy: typeof stored.privacy?.version === 'string' && stored.privacy.version
+            ? stored.privacy.version : LEGAL_POLICY_VERSIONS.privacy
+    };
+}
+
+export async function legalAcceptanceRequired(account = {}) {
+    try {
+        const versions = await getCurrentLegalPolicyVersions();
+        return getLegalPolicyStatus(account, versions).needsAcceptance;
+    } catch (error) {
+        console.error('[BSMS Web :: Legal] Could not load current policy versions:', error?.message || error);
+        // Fail closed if the current policy versions cannot be verified.
+        return true;
+    }
 }

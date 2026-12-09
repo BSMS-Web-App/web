@@ -21,7 +21,8 @@ import exportDataHandler from './api/export-data.js';
 import profanityFilterHandler from './api/profanity-filter.js';
 import linkPreviewHandler from './api/link-preview.js';
 import announcementsHandler from './api/announcements.js';
-import legalHandler from './api/legal.js';
+import updatesHandler from './api/updates.js';
+import policiesHandler from './api/policies.js';
 import versionHandler from './api/version.js';
 import reportsHandler from './api/reports.js';
 import supportConversationsHandler from './api/support-conversations.js';
@@ -63,8 +64,12 @@ const allowedOrigins = new Set([
 
 function apiCors(req, res, next) {
     const origin = req.get('Origin');
+    // Vercel preview URLs are unique per deployment; allow only this project's
+    // own HTTPS preview hostname pattern, never arbitrary vercel.app origins.
+    const isProjectPreview = typeof origin === 'string' &&
+        /^https:\/\/bsms-[a-z0-9-]+-jellyfishjelly\.vercel\.app$/.test(origin);
 
-    if (origin && !allowedOrigins.has(origin)) {
+    if (origin && !allowedOrigins.has(origin) && !isProjectPreview) {
         return res.status(403).json({ error: 'Origin is not allowed.' });
     }
 
@@ -177,7 +182,8 @@ app.use('/api/announcements', (req, res) => announcementsHandler(req, res));
 app.use('/api/version', (req, res) => versionHandler(req, res));
 app.use('/api/reports', (req, res) => reportsHandler(req, res));
 app.use('/api/support-conversations', (req, res) => supportConversationsHandler(req, res));
-app.use('/api/legal', (req, res) => legalHandler(req, res));
+app.use('/api/updates', (req, res) => updatesHandler(req, res));
+app.use('/api/policies', (req, res) => policiesHandler(req, res));
 app.use('/api/media', (req, res) => mediaHandler(req, res));
 app.use('/api/voice', (req, res) => voiceHandler(req, res));
 

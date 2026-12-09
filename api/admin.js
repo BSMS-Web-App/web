@@ -10,6 +10,7 @@ import crypto from 'crypto';
 import { hashPassword } from './passwords.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
 import { mediaUrl } from '../lib/media-url.js';
+import { moderateContent } from './moderation.js';
 
 // Verify session belongs to an owner, admin or moderator
 async function verifyStaff(sessionId) {
@@ -43,7 +44,7 @@ export default async function handler(req, res) {
     if (!staffUser) {
         return res.status(403).json({ error: 'Unauthorized: Staff privileges required.' });
     }
-    if (legalAcceptanceRequired(staffUser.account)) {
+    if (await legalAcceptanceRequired(staffUser.account)) {
         return res.status(428).json({ error: 'Legal policy acceptance is required.', code: 'LEGAL_ACCEPTANCE_REQUIRED' });
     }
 
@@ -78,6 +79,31 @@ export default async function handler(req, res) {
                 const reportSnap = await reportRef.once('value');
                 if (!reportSnap.exists()) return res.status(404).json({ error: 'Report not found.' });
                 await reportRef.update({ status, adminNotes: adminNotes.trim(), updatedAt: Date.now(), updatedByUid: staffUser.uid });
+                return res.status(200).json({ success: true });
+            }
+
+            case 'replyReport': {
+                if (isMod) return res.status(403).json({ error: 'Moderators have read-only access to reports.' });
+                const { reportId } = payload;
+                const body = typeof payload.message === 'string' ? payload.message.trim() : '';
+                if (typeof reportId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(reportId)) return res.status(400).json({ error: 'Invalid report reference.' });
+                if (!body || body.length > 2000) return res.status(400).json({ error: 'Replies must contain 1 to 2,000 characters.' });
+                const ref = db.ref('/reports/' + reportId);
+                const snap = await ref.once('value');
+                const report = snap.val();
+                if (!report) return res.status(404).json({ error: 'Report not found.' });
+                const moderation = await moderateContent(body);
+                if (moderation.flagged) return res.status(400).json({ error: moderation.reason || 'This reply could not be accepted by the content filter.' });
+                const messageId = 'm_' + crypto.randomBytes(10).toString('hex');
+                const now = Date.now();
+                await db.ref('/reports/' + reportId + '/messages/' + messageId).set({
+                    id: messageId,
+                    sender: 'staff',
+                    senderName: String(staffUser.account.displayName || staffUser.account.username || 'BSMS Web team').slice(0, 80),
+                    body,
+                    createdAt: now
+                });
+                await ref.update({ updatedAt: now, lastMessageAt: now, lastMessageBy: 'staff', lastStaffMessageAt: now });
                 return res.status(200).json({ success: true });
             }
 
