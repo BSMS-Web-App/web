@@ -339,7 +339,7 @@ export function createCustomPieceBuilderModal({ React, jsx, jsxs, Icons, onClose
                 const imageWhite = artImagesRef.current.w || artImagesRef.current.b || '';
                 const imageBlack = artImagesRef.current.b || artImagesRef.current.w || '';
                 const authorName = localStorage.getItem('bsms_chess_username_v2') || localStorage.getItem('bsms_username') || 'BSMS Member';
-                const authorElo = Number(localStorage.getItem('bsms_chess_elo_zero_v1') || 1000);
+                const authorElo = Number(localStorage.getItem('bsms_chess_elo_zero_v1') || 100);
 
                 const payload = {
                     kind: 'piece',
