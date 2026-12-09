@@ -96,20 +96,64 @@ const mediaTicketLimiter = rateLimit({
 });
 
 const allowedMediaOrigins = new Set([
+  'https://bsms-web.com',
+  'https://www.bsms-web.com',
   'https://bsms-web.vercel.app',
+  'https://dev1.bsms-web.com',
   'https://bsms-web-dev1.vercel.app',
+  'https://dev2.bsms-web.com',
   'https://bsms-web-dev2.vercel.app',
   'https://bsms-web-dev3.vercel.app',
   'https://bsms-web-dev4.vercel.app',
   'https://bsms-web-beta.vercel.app',
   'https://bsms-web-development.vercel.app',
+  'https://dev7.bsms-web.com',
+  'https://bsms-web-dev7.vercel.app',
   'https://bsmsweb.vercel.app',
-  'http://localhost:3000'
+  'http://localhost:3000',
+  ...String(process.env.APP_ALLOWED_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean)
 ]);
+
+function isAllowedMediaOrigin(origin, req) {
+  if (typeof origin !== 'string' || !origin || origin === 'null') return false;
+  let parsed;
+  try {
+    parsed = new URL(origin.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+  if (allowedMediaOrigins.has(origin.trim()) || allowedMediaOrigins.has(parsed.origin)) return true;
+  const host = String(req.get('host') || '').split(',')[0].trim().toLowerCase();
+  const forwardedHost = String(req.get('x-forwarded-host') || '').split(',')[0].trim().toLowerCase();
+  const originHost = parsed.host.toLowerCase();
+  const originHostname = parsed.hostname.toLowerCase();
+  for (const candidate of [host, forwardedHost]) {
+    if (!candidate) continue;
+    if (originHost === candidate) return true;
+    try {
+      const candidateHostname = new URL(`http://${candidate}`).hostname.toLowerCase();
+      if (candidateHostname && originHostname === candidateHostname && parsed.protocol === 'https:') return true;
+    } catch {}
+  }
+  if (originHostname === 'localhost' || originHostname === '127.0.0.1') return true;
+  if (parsed.protocol === 'https:') {
+    if (originHostname === 'bsms-web.com' || originHostname.endsWith('.bsms-web.com')) return true;
+    if (/^bsms-?web(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(originHostname)) return true;
+    if (
+      originHostname.endsWith('.run.app') ||
+      originHostname.endsWith('.aistudio.google.com') ||
+      originHostname.endsWith('.scf.usercontent.goog')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function mediaUploadCors(req, res, next) {
   const origin = req.get('origin') || '';
-  if (origin && !allowedMediaOrigins.has(origin)) return sendError(res, 403, 'Origin is not allowed.');
+  if (origin && !isAllowedMediaOrigin(origin, req)) return sendError(res, 403, 'Origin is not allowed.');
   if (origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -250,15 +294,12 @@ function rebuildSessionIndex() {
     for (const sessionId of Object.keys(account?.sessions || {})) {
       if (sessionId) sessionIndex.set(sessionId, uid);
     }
-    if (typeof account?.creator_session_id === 'string' && account.creator_session_id) {
-      sessionIndex.set(account.creator_session_id, uid);
-    }
   }
 }
 
 function mediaTicketCors(req, res, next) {
   const origin = req.get('origin') || '';
-  if (origin && !allowedMediaOrigins.has(origin)) return sendError(res, 403, 'Origin is not allowed.');
+  if (origin && !isAllowedMediaOrigin(origin, req)) return sendError(res, 403, 'Origin is not allowed.');
   if (origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -280,10 +321,8 @@ app.post('/v1/media-upload-ticket', mediaTicketCors, mediaTicketLimiter, (req, r
     candidate &&
     candidate.account_status !== 'banned' &&
     candidate.account_status !== 'deleted' &&
-    (
-      (candidate.sessions && Object.prototype.hasOwnProperty.call(candidate.sessions, sessionId)) ||
-      candidate.creator_session_id === sessionId
-    )
+    candidate.sessions &&
+    Object.prototype.hasOwnProperty.call(candidate.sessions, sessionId)
   );
 
   if (!validSession(account)) {
@@ -488,7 +527,7 @@ async function commitMutation(record) {
   // Write-ahead log: persist the operation before publishing it in memory.
   await appendJournal(completeRecord);
   database = nextDatabase;
-  if (completeRecord.path === '/accounts' || /^\/accounts\/[^/]+$/.test(completeRecord.path) || /^\/accounts\/[^/]+\/sessions(?:\/[^/]+)?$/.test(completeRecord.path) || /^\/accounts\/[^/]+\/creator_session_id$/.test(completeRecord.path)) rebuildSessionIndex();
+  if (completeRecord.path === '/accounts' || /^\/accounts\/[^/]+$/.test(completeRecord.path) || /^\/accounts\/[^/]+\/sessions(?:\/[^/]+)?$/.test(completeRecord.path)) rebuildSessionIndex();
   refreshMessageKeyIndex(completeRecord, database);
   sequence = nextSequence;
   mutationsSinceCompact += 1;
@@ -774,10 +813,8 @@ app.get('/v1/auth/session', requireApiKey, (req, res) => {
     candidate &&
     candidate.account_status !== 'banned' &&
     candidate.account_status !== 'deleted' &&
-    (
-      (candidate.sessions && Object.prototype.hasOwnProperty.call(candidate.sessions, sessionId)) ||
-      candidate.creator_session_id === sessionId
-    )
+    candidate.sessions &&
+    Object.prototype.hasOwnProperty.call(candidate.sessions, sessionId)
   );
 
   if (!isValidForAccount(account)) {
