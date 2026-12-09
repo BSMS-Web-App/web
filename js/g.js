@@ -2,10 +2,10 @@
 if(!localStorage.getItem("session_id")){const bytes=new Uint8Array(18);crypto.getRandomValues(bytes);localStorage.setItem("session_id",Array.from(bytes,b=>b.toString(36).padStart(2,"0")).join(""));}
 const key="bsms_auth_session",grid=document.getElementById("gamesGrid"),search=document.getElementById("gameSearch"),filters=document.getElementById("azFilters"),user=document.getElementById("globalUserBtn");
 const FAV_PREFIX="bsms_favorite_games_v1:",FAV_API="/api/games/favorites";
-const GRID_KEY="bsms_vault_grid_columns",GRID_MIN=4,GRID_MAX=15,gridSize=document.getElementById("gameGridSize");
+const GRID_KEY="bsms_vault_grid_columns",GRID_MIN=4,GRID_MAX=10,gridSize=document.getElementById("gameGridSize");
 let games=[],letter="All",auth=null,signedIn=false,favorites=new Set(),lastSaved=new Set(),favLoadedFor="",favQueue=Promise.resolve(),columns=5;
 
-// How many games fit in one row. Saved on this device and kept between 4 and 15.
+// How many games fit in one row. Saved on this device and kept between 4 and 10.
 function readColumns(){let n=5;try{const raw=localStorage.getItem(GRID_KEY);if(raw!==null)n=Number(raw)}catch{}if(!Number.isFinite(n)||n<1)n=5;return Math.min(GRID_MAX,Math.max(GRID_MIN,Math.round(n)))}
 function applyColumns(){grid.style.setProperty("--vault-cols",String(columns))}
 function initGridSize(){columns=readColumns();if(!gridSize)return;gridSize.replaceChildren();for(let n=GRID_MIN;n<=GRID_MAX;n++){const o=document.createElement("option");o.value=String(n);o.textContent=String(n);gridSize.append(o)}gridSize.value=String(columns);applyColumns();gridSize.addEventListener("change",()=>{const n=Number(gridSize.value);if(Number.isFinite(n)&&n>0)columns=Math.min(GRID_MAX,Math.max(GRID_MIN,Math.round(n)));gridSize.value=String(columns);applyColumns();try{localStorage.setItem(GRID_KEY,String(columns))}catch(e){console.warn("[BSMS Web :: Game Vault] Could not save grid size",e)}})}
