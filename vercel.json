@@ -16,6 +16,11 @@
     {
       "source": "/g/:gameSlug",
       "destination": "/game-player?slug=:gameSlug"
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "host", "value": "dev.bsms-web.com" }],
+      "destination": "/dev-portal/"
     }
   ],
   "git": {
