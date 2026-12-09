@@ -105,8 +105,12 @@ async function runOpenAIModeration(input) {
  * - Reject if either available system flags content.
  * - If one system fails, use the working system's result.
  * - If both systems are unavailable, reject (fail closed).
+ *
+ * Direct messages pass `{ skipProfanity: true }` so private conversations are
+ * not blocked by the profanity word filter. The OpenAI safety check still
+ * runs there, and every other surface keeps the profanity filter.
  */
-export async function moderateContent(value) {
+export async function moderateContent(value, options = {}) {
   if (typeof value !== 'string') {
     return {
       flagged: true,
@@ -127,22 +131,28 @@ export async function moderateContent(value) {
     };
   }
 
+  const skipProfanity = options && options.skipProfanity === true;
+
   let glinAvailable = false;
   let glinFlagged = false;
-  try {
-    const glin = runGlinModeration(input);
-    glinAvailable = true;
-    glinFlagged = glin.flagged;
-  } catch (error) {
-    console.warn('[BSMS Web] Glin Profanity check failed:', error?.message || 'Unknown error');
+  if (!skipProfanity) {
+    try {
+      const glin = runGlinModeration(input);
+      glinAvailable = true;
+      glinFlagged = glin.flagged;
+    } catch (error) {
+      console.warn('[BSMS Web] Glin Profanity check failed:', error?.message || 'Unknown error');
+    }
   }
 
+  let openAIConfigured = false;
   let openAIAvailable = false;
   let openAIFlagged = false;
   let openAIReasons = [];
   let openAICategories = [];
   try {
     const openAI = await runOpenAIModeration(input);
+    openAIConfigured = openAI.available;
     openAIAvailable = openAI.available;
     openAIFlagged = openAI.flagged;
     openAIReasons = openAI.reasons || [];
@@ -176,6 +186,12 @@ export async function moderateContent(value) {
   }
 
   if (glinAvailable || openAIAvailable) {
+    return { flagged: false, reason: '', reasons: [], sources };
+  }
+
+  if (skipProfanity && !openAIConfigured) {
+    // The profanity filter is off for this surface, so there is nothing left
+    // to check when the OpenAI moderation key is not set. Accept the content.
     return { flagged: false, reason: '', reasons: [], sources };
   }
 

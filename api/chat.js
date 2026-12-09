@@ -23,8 +23,8 @@ const MEDIA_UPLOAD_TYPES = new Set([
     'application/octet-stream'
 ]);
 
-async function rejectFlaggedContent(res, value, label = 'Content') {
-    const result = await moderateContent(value);
+async function rejectFlaggedContent(res, value, label = 'Content', moderationOptions) {
+    const result = await moderateContent(value, moderationOptions);
     if (!result.flagged) return null;
     return res.status(400).json({
         error: `${label} was blocked by moderation: ${result.reason}`,
@@ -142,6 +142,10 @@ export default async function handler(req, res) {
                 const channel = chSnap.val();
                 if (!channel || !channel.members || !channel.members[uid]) return res.status(403).json({ error: "Not a member." });
 
+                // Direct messages are private, so the profanity filter does not run there.
+                // The OpenAI safety check still runs, and group chats keep the profanity filter.
+                const channelModerationOptions = type === 'dms' ? { skipProfanity: true } : undefined;
+
                 const mediaContent = content && typeof content === 'object' && !Array.isArray(content) &&
                     content.type === 'media' && /^[a-f0-9]{64}$/.test(content.mediaId || '') &&
                     MEDIA_UPLOAD_TYPES.has(String(content.mimeType || '').toLowerCase());
@@ -159,20 +163,20 @@ export default async function handler(req, res) {
                 if (contentType === 'text') {
                     const validTextRegex = /^[\x20-\x7E\p{Emoji}\s]*$/u;
                     if (!validTextRegex.test(content)) return res.status(400).json({ error: 'Invalid characters or formatting detected.' });
-                    const messageModerationResponse = await rejectFlaggedContent(res, content, 'Message');
+                    const messageModerationResponse = await rejectFlaggedContent(res, content, 'Message', channelModerationOptions);
                     if (messageModerationResponse) return messageModerationResponse;
                 } else if (contentType === 'poll') {
-                    const pollQuestionModerationResponse = await rejectFlaggedContent(res, content.pollQuestion, 'Poll question');
+                    const pollQuestionModerationResponse = await rejectFlaggedContent(res, content.pollQuestion, 'Poll question', channelModerationOptions);
                     if (pollQuestionModerationResponse) return pollQuestionModerationResponse;
                     if (content.pollOptions && typeof content.pollOptions === 'object') {
                         for (const option of Object.values(content.pollOptions)) {
-                            const pollOptionModerationResponse = await rejectFlaggedContent(res, option, 'Poll option');
+                            const pollOptionModerationResponse = await rejectFlaggedContent(res, option, 'Poll option', channelModerationOptions);
                             if (pollOptionModerationResponse) return pollOptionModerationResponse;
                         }
                     }
                 } else if (contentType === 'invite') {
                     if (typeof content === 'object' && content.groupName) {
-                        const inviteNameModerationResponse = await rejectFlaggedContent(res, content.groupName, 'Group name');
+                        const inviteNameModerationResponse = await rejectFlaggedContent(res, content.groupName, 'Group name', channelModerationOptions);
                         if (inviteNameModerationResponse) return inviteNameModerationResponse;
                     }
                 }
@@ -245,7 +249,7 @@ export default async function handler(req, res) {
                 } else if (msgAction === 'pin' && isMod) {
                     await msgRef.update({ 'status/pinned': !(msg.status?.pinned || false) });
                 } else if (msgAction === 'edit' && isMine && msg.contentType === 'text') {
-                    const editedMessageModerationResponse = await rejectFlaggedContent(res, content, 'Edited message');
+                    const editedMessageModerationResponse = await rejectFlaggedContent(res, content, 'Edited message', type === 'dms' ? { skipProfanity: true } : undefined);
                     if (editedMessageModerationResponse) return editedMessageModerationResponse;
                     await msgRef.update({ content: content, 'status/edited': true });
                 } else if (msgAction === 'react' && emoji) {
