@@ -419,7 +419,7 @@ function upsertMemberFromUser(user, stats) {
         memberId: key,
         username: user.username || existing?.username || 'BSMS_Member',
         avatar: user.avatar || existing?.avatar || '/img/pfp.png',
-        elo: typeof user.elo === 'number' ? Math.max(0, user.elo) : (existing?.elo ?? 0),
+        elo: typeof user.elo === 'number' ? Math.max(100, user.elo) : (existing?.elo ?? 100),
         wins: typeof stats?.wins === 'number' ? stats.wins : (existing?.wins ?? 0),
         draws: typeof stats?.draws === 'number' ? stats.draws : (existing?.draws ?? 0),
         losses: typeof stats?.losses === 'number' ? stats.losses : (existing?.losses ?? 0),
@@ -514,10 +514,10 @@ function buildPresenceSnapshot() {
                     ? 'Untimed • Bot'
                     : `${r.baseMinutes} | ${r.incrementSeconds}`,
                 whitePlayer: r.whitePlayer?.username || 'Member',
-                whiteElo: r.whitePlayer?.elo || 0,
+                whiteElo: r.whitePlayer?.elo || 100,
                 whiteAvatar: r.whitePlayer?.avatar || '/img/pfp.png',
                 blackPlayer: r.blackPlayer?.username || r.botInfo?.name || 'Bot',
-                blackElo: r.blackPlayer?.elo ?? (r.botInfo?.elo || 0),
+                blackElo: r.blackPlayer?.elo ?? (r.botInfo?.elo || 100),
                 blackAvatar: r.blackPlayer?.avatar || r.botInfo?.avatar || '/img/pfp.png',
                 moveCount: Array.isArray(r.moves) ? r.moves.length : 0,
                 spectators: specCount
@@ -615,7 +615,7 @@ app.post('/api/members/sync', express.text({ type: 'text/plain', limit: '1mb' })
         memberId: id,
         username: username.trim(),
         avatar: sanitizeChessAvatar(avatar || pfp || existing?.avatar || '/img/pfp.png'),
-        elo: typeof elo === 'number' ? Math.max(0, elo) : (existing?.elo ?? 0),
+        elo: typeof elo === 'number' ? Math.max(100, elo) : (existing?.elo ?? 100),
         wins: typeof wins === 'number' ? wins : (existing?.wins ?? 0),
         draws: typeof draws === 'number' ? draws : (existing?.draws ?? 0),
         losses: typeof losses === 'number' ? losses : (existing?.losses ?? 0),
@@ -691,7 +691,7 @@ wss.on('connection', (ws) => {
                     clientId: msg.clientId,
                     memberId,
                     username: msg.username || 'BSMS_Member',
-                    elo: typeof msg.elo === 'number' ? Math.max(0, msg.elo) : 0,
+                    elo: typeof msg.elo === 'number' ? Math.max(100, msg.elo) : 100,
                     avatar: sanitizeChessAvatar(msg.avatar || '/img/pfp.png'),
                     badges: (msg.badges && typeof msg.badges === 'object') ? msg.badges : {},
                     status: activeRoomId ? 'in_game' : 'online',
@@ -734,7 +734,7 @@ wss.on('connection', (ws) => {
                 const entry = clients.get(currentClientId);
                 if (entry) {
                     if (msg.username) entry.user.username = msg.username;
-                    if (typeof msg.elo === 'number') entry.user.elo = Math.max(0, msg.elo);
+                    if (typeof msg.elo === 'number') entry.user.elo = Math.max(100, msg.elo);
                     if (msg.avatar) entry.user.avatar = sanitizeChessAvatar(msg.avatar);
                     if (msg.memberId) entry.user.memberId = msg.memberId;
                     if (msg.badges && typeof msg.badges === 'object') entry.user.badges = { ...(entry.user.badges || {}), ...msg.badges };
@@ -1194,7 +1194,7 @@ wss.on('connection', (ws) => {
                 const botSeat = {
                     clientId: `bot_${botInfo.id || 'ai'}`,
                     username: botInfo.name || 'Chess Bot',
-                    elo: Number(botInfo.elo) || 0,
+                    elo: Number(botInfo.elo) || 100,
                     avatar: botInfo.avatar || '/img/pfp.png',
                     title: botInfo.title || 'BOT'
                 };
