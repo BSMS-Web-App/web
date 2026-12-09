@@ -315,10 +315,10 @@ export function getPublicLobbySnapshot(clientId) {
                     ? 'Untimed • Bot'
                     : `${r.baseMinutes} | ${r.incrementSeconds}`,
                 whitePlayer: r.whitePlayer?.username || 'Member',
-                whiteElo: r.whitePlayer?.elo || 0,
+                whiteElo: r.whitePlayer?.elo || 100,
                 whiteAvatar: r.whitePlayer?.avatar || '/img/pfp.png',
                 blackPlayer: r.blackPlayer?.username || r.botInfo?.name || 'Bot',
-                blackElo: r.blackPlayer?.elo ?? (r.botInfo?.elo || 0),
+                blackElo: r.blackPlayer?.elo ?? (r.botInfo?.elo || 100),
                 blackAvatar: r.blackPlayer?.avatar || r.botInfo?.avatar || '/img/pfp.png',
                 moveCount: Array.isArray(r.moves) ? r.moves.length : 0,
                 spectators: specCount
@@ -333,7 +333,7 @@ export function getPublicLobbySnapshot(clientId) {
         memberId: u.memberId || u.clientId,
         username: u.username || 'BSMS_Member',
         avatar: u.avatar || '/img/pfp.png',
-        elo: typeof u.elo === 'number' ? u.elo : 0,
+        elo: typeof u.elo === 'number' ? Math.max(100, u.elo) : 100,
         wins: u.wins || 0,
         draws: u.draws || 0,
         losses: u.losses || 0,
@@ -371,7 +371,7 @@ export function processOnlineAction(action, body) {
             clientId,
             memberId: body.memberId || client?.memberId || clientId,
             username: (body.username || client?.username || 'BSMS_Member').trim(),
-            elo: typeof body.elo === 'number' ? Math.max(0, body.elo) : (client?.elo ?? 0),
+            elo: typeof body.elo === 'number' ? Math.max(100, body.elo) : (client?.elo ?? 100),
             avatar: body.avatar ? sanitizeChessAvatar(body.avatar) : (client?.avatar || '/img/pfp.png'),
             wins: typeof body.wins === 'number' ? body.wins : (client?.wins ?? 0),
             draws: typeof body.draws === 'number' ? body.draws : (client?.draws ?? 0),
@@ -813,7 +813,7 @@ export function processOnlineAction(action, body) {
         const botSeat = {
             clientId: `bot_${botInfo.id || 'ai'}`,
             username: botInfo.name || 'Chess Bot',
-            elo: Number(botInfo.elo) || 0,
+            elo: Number(botInfo.elo) || 100,
             avatar: botInfo.avatar || '/img/pfp.png',
             title: botInfo.title || 'BOT'
         };

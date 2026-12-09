@@ -46,6 +46,49 @@ function validateAvatarInput(avatar) {
     return { ok: false, error: 'Invalid avatar format.' };
 }
 
+function normalizeChessStatsBase100(rawStats) {
+    const st = (rawStats && typeof rawStats === 'object') ? rawStats : null;
+    if (!st) {
+        return {
+            stats: {
+                elo: 100,
+                wins: 0,
+                draws: 0,
+                losses: 0,
+                streak: 0,
+                bestElo: 100,
+                base100Migrated: true,
+                updatedAt: Date.now()
+            },
+            changed: true
+        };
+    }
+    const alreadyMigrated = Boolean(st.base100Migrated);
+    const baseEloNum = (typeof st.elo === 'number' && Number.isFinite(st.elo)) ? Math.round(st.elo) : 0;
+    const baseBestNum = (typeof st.bestElo === 'number' && Number.isFinite(st.bestElo)) ? Math.round(st.bestElo) : baseEloNum;
+    const nextElo = Math.min(50000, Math.max(100, alreadyMigrated ? baseEloNum : (baseEloNum + 100)));
+    const nextBest = Math.min(50000, Math.max(100, alreadyMigrated ? baseBestNum : (baseBestNum + 100), nextElo));
+    const wins = (typeof st.wins === 'number' && Number.isFinite(st.wins)) ? Math.max(0, Math.round(st.wins)) : 0;
+    const draws = (typeof st.draws === 'number' && Number.isFinite(st.draws)) ? Math.max(0, Math.round(st.draws)) : 0;
+    const losses = (typeof st.losses === 'number' && Number.isFinite(st.losses)) ? Math.max(0, Math.round(st.losses)) : 0;
+    const streak = (typeof st.streak === 'number' && Number.isFinite(st.streak)) ? Math.max(0, Math.round(st.streak)) : 0;
+    const updatedAt = (typeof st.updatedAt === 'number' && Number.isFinite(st.updatedAt)) ? st.updatedAt : Date.now();
+    const changed = !alreadyMigrated || nextElo !== st.elo || nextBest !== st.bestElo;
+    return {
+        stats: {
+            elo: nextElo,
+            wins,
+            draws,
+            losses,
+            streak,
+            bestElo: nextBest,
+            base100Migrated: true,
+            updatedAt
+        },
+        changed
+    };
+}
+
 function sanitizeProfileForClient(account, uid = null) {
     const { password: _, sessions: _sessions, creator_session_id: _csid, creator_device_id: _cdid, ...safeProfile } = account || {};
     if (uid && !safeProfile.uid) safeProfile.uid = uid;
@@ -248,6 +291,16 @@ export default async function handler(req, res) {
                     following: {},
                     createdAt: currentTimestamp,
                     avatar: '',
+                    chessStats: {
+                        elo: 100,
+                        wins: 0,
+                        draws: 0,
+                        losses: 0,
+                        streak: 0,
+                        bestElo: 100,
+                        base100Migrated: true,
+                        updatedAt: currentTimestamp
+                    },
                     legalAcceptance: {
                         terms: { version: LEGAL_POLICY_VERSIONS.terms, acceptedAt: currentTimestamp },
                         privacy: { version: LEGAL_POLICY_VERSIONS.privacy, acceptedAt: currentTimestamp }
@@ -324,6 +377,12 @@ export default async function handler(req, res) {
                 });
                 await db.ref(`/session_index/${newSessionId}`).set({ uid: targetUid, createdAt: admin.database.ServerValue.TIMESTAMP });
 
+                const loginStatsNorm = normalizeChessStatsBase100(targetAcc.chessStats);
+                if (loginStatsNorm.changed) {
+                    await db.ref(`/accounts/${targetUid}/chessStats`).set(loginStatsNorm.stats);
+                    targetAcc.chessStats = loginStatsNorm.stats;
+                }
+
                 return res.status(200).json({ success: true, sessionId: newSessionId, uid: targetUid, profile: sanitizeProfileForClient(targetAcc, targetUid) });
             }
 
@@ -361,6 +420,12 @@ export default async function handler(req, res) {
 
                 const banCheck = await evaluateAndClearBans(user.uid, clientDeviceId, user.account);
                 if (banCheck.isBanned) return res.status(403).json({ error: 'Banned.', account_status: 'banned', banType: banCheck.banType, reason: banCheck.banReason, ban_expires: banCheck.banExpires });
+
+                const profileStatsNorm = normalizeChessStatsBase100(user.account.chessStats);
+                if (profileStatsNorm.changed) {
+                    await db.ref(`/accounts/${user.uid}/chessStats`).set(profileStatsNorm.stats);
+                    user.account.chessStats = profileStatsNorm.stats;
+                }
 
                 const safeProfile = sanitizeProfileForClient(user.account, user.uid);
                 safeProfile.sessions = user.account.sessions || {};
@@ -633,6 +698,10 @@ export default async function handler(req, res) {
                         const following = rawFollowing.filter(u => !bannedOrDeletedUids.has(u));
                         const isFollowing = myUid ? followers.includes(myUid) : false;
                         const resolvedAvatar = mediaUrl(acc.avatar || '');
+                        const pubStatsNorm = normalizeChessStatsBase100(acc.chessStats);
+                        if (pubStatsNorm.changed) {
+                            db.ref(`/accounts/${id}/chessStats`).set(pubStatsNorm.stats).catch(() => {});
+                        }
 
                         list.push({
                             uid: id,
@@ -651,7 +720,7 @@ export default async function handler(req, res) {
                             followingList: following,
                             isFollowing,
                             chessBadges: (acc.chessBadges && typeof acc.chessBadges === 'object') ? acc.chessBadges : {},
-                            chessStats: (acc.chessStats && typeof acc.chessStats === 'object') ? acc.chessStats : null,
+                            chessStats: pubStatsNorm.stats,
                             hiddenFromDirectory: acc.showInUsersList === false,
                             createdAt: acc.createdAt || null
                         });
@@ -667,7 +736,7 @@ export default async function handler(req, res) {
                 const banCheck = await evaluateAndClearBans(user.uid, clientDeviceId, user.account);
                 if (banCheck.isBanned) return res.status(403).json({ error: 'Banned.', account_status: 'banned', banType: banCheck.banType, reason: banCheck.banReason, ban_expires: banCheck.banExpires });
 
-                const ALLOWED_BADGES = new Set(['netanyahu', 'david_martinez', 'super_gothamchess', 'pirate_token', 'tom_pearl', 'diavolo', 'michael_reznichenko']);
+                const ALLOWED_BADGES = new Set(['netanyahu', 'david_martinez', 'super_gothamchess', 'pirate_token', 'tom_pearl', 'diavolo', 'michael_reznichenko', 'jason_borgen']);
                 const incoming = [];
                 if (typeof payload.badge === 'string') incoming.push(payload.badge.trim());
                 if (Array.isArray(payload.badges)) {
@@ -701,21 +770,30 @@ export default async function handler(req, res) {
                 const banCheck = await evaluateAndClearBans(user.uid, clientDeviceId, user.account);
                 if (banCheck.isBanned) return res.status(403).json({ error: 'Banned.', account_status: 'banned', banType: banCheck.banType, reason: banCheck.banReason, ban_expires: banCheck.banExpires });
 
-                const ALLOWED_BADGES = new Set(['netanyahu', 'david_martinez', 'super_gothamchess', 'pirate_token', 'tom_pearl', 'diavolo', 'michael_reznichenko']);
+                const ALLOWED_BADGES = new Set(['netanyahu', 'david_martinez', 'super_gothamchess', 'pirate_token', 'tom_pearl', 'diavolo', 'michael_reznichenko', 'jason_borgen']);
                 const updates = {};
                 const curAcc = user.account || {};
 
                 if (payload.chessStats && typeof payload.chessStats === 'object') {
                     const st = payload.chessStats;
-                    const prev = curAcc.chessStats || {};
-                    const elo = typeof st.elo === 'number' && Number.isFinite(st.elo) ? Math.min(50000, Math.max(0, Math.round(st.elo))) : (prev.elo || 0);
-                    const wins = typeof st.wins === 'number' && Number.isFinite(st.wins) ? Math.min(1000000, Math.max(0, Math.round(st.wins))) : (prev.wins || 0);
-                    const draws = typeof st.draws === 'number' && Number.isFinite(st.draws) ? Math.min(1000000, Math.max(0, Math.round(st.draws))) : (prev.draws || 0);
-                    const losses = typeof st.losses === 'number' && Number.isFinite(st.losses) ? Math.min(1000000, Math.max(0, Math.round(st.losses))) : (prev.losses || 0);
-                    const streak = typeof st.streak === 'number' && Number.isFinite(st.streak) ? Math.min(1000000, Math.max(0, Math.round(st.streak))) : (prev.streak || 0);
+                    const basePrev = normalizeChessStatsBase100(curAcc.chessStats).stats;
+                    const clientMigrated = Boolean(st.base100Migrated);
+                    const rawIncomingElo = (typeof st.elo === 'number' && Number.isFinite(st.elo)) ? Math.round(st.elo) : null;
+                    const elo = rawIncomingElo !== null
+                        ? Math.min(50000, Math.max(100, clientMigrated ? rawIncomingElo : (rawIncomingElo + 100)))
+                        : basePrev.elo;
+                    const wins = typeof st.wins === 'number' && Number.isFinite(st.wins) ? Math.min(1000000, Math.max(0, Math.round(st.wins))) : (basePrev.wins || 0);
+                    const draws = typeof st.draws === 'number' && Number.isFinite(st.draws) ? Math.min(1000000, Math.max(0, Math.round(st.draws))) : (basePrev.draws || 0);
+                    const losses = typeof st.losses === 'number' && Number.isFinite(st.losses) ? Math.min(1000000, Math.max(0, Math.round(st.losses))) : (basePrev.losses || 0);
+                    const streak = typeof st.streak === 'number' && Number.isFinite(st.streak) ? Math.min(1000000, Math.max(0, Math.round(st.streak))) : (basePrev.streak || 0);
+                    const rawIncomingBest = (typeof st.bestElo === 'number' && Number.isFinite(st.bestElo)) ? Math.round(st.bestElo) : null;
+                    const normalizedIncomingBest = rawIncomingBest !== null
+                        ? (clientMigrated ? rawIncomingBest : (rawIncomingBest + 100))
+                        : 100;
                     const bestElo = Math.min(50000, Math.max(
-                        typeof st.bestElo === 'number' && Number.isFinite(st.bestElo) ? Math.max(0, Math.round(st.bestElo)) : 0,
-                        prev.bestElo || 0,
+                        100,
+                        normalizedIncomingBest,
+                        basePrev.bestElo || 100,
                         elo
                     ));
                     updates.chessStats = {
@@ -725,6 +803,7 @@ export default async function handler(req, res) {
                         losses,
                         streak,
                         bestElo,
+                        base100Migrated: true,
                         updatedAt: typeof st.updatedAt === 'number' && Number.isFinite(st.updatedAt) ? st.updatedAt : Date.now()
                     };
                 }
