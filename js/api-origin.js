@@ -13,12 +13,12 @@
     const API_ORIGIN = 'https://dev-api.bsms-web.com';
     const MEDIA_ORIGIN = 'https://media.bsms-web.com';
     const API_PATH = /^\/(?:api(?:\/|$)|games\/saves(?:\/|$)|raw(?:\/|$))/;
-    // Updates, legal policies and support submissions must come from the
-    // deployment that serves the page. The shared API host is not redeployed
-    // with every branch, so routing these endpoints there leaves the updates
-    // popup, the policy pages and the report threads talking to older code
-    // (missing routes and actions).
-    const DEPLOYMENT_API_PATH = /^\/api\/(?:updates|policies|reports|admin)(?:\/|$)/;
+    // Favorites, reports, updates, legal policies, admin actions and support
+    // submissions must come from the deployment that serves the page. The shared
+    // API host is not redeployed with every branch, so routing these endpoints
+    // there leaves them talking to older code that does not have the new routes
+    // and actions.
+    const DEPLOYMENT_API_PATH = /^\/api\/(?:updates|policies|reports|admin|games\/favorites)(?:\/|$)/;
     const originalFetch = window.fetch.bind(window);
 
     window.BSMS_API_ORIGIN = API_ORIGIN;
