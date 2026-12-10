@@ -10,6 +10,11 @@ import crypto from 'crypto';
 import { moderateContent } from './moderation.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
 
+const PRESENCE_PLACES = new Set([
+    'chat', 'home', 'directory', 'countdown', 'events',
+    'games', 'game', 'account', 'support', 'site'
+]);
+
 const MEDIA_UPLOAD_TYPES = new Set([
     'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/heic',
     'audio/webm', 'audio/mpeg', 'audio/mp4', 'audio/ogg',
@@ -87,11 +92,15 @@ export default async function handler(req, res) {
                 // Presence is updated only by the explicit status heartbeat. Do not
                 // mark hidden tabs online just because background chat polling runs.
                 const chatData = await requestMacApi('GET', '/v1/chat/sync?uid=' + encodeURIComponent(uid));
+                // Read the presence records directly so the place and game fields
+                // always reach the client, even when the chat service omits them.
+                const presenceSnap = await db.ref('/chat/users').once('value').catch(() => null);
 
                 const hiddenDms = account.hidden_dms ? Object.keys(account.hidden_dms) : [];
                 return res.status(200).json({
                     myUid: uid,
                     users: chatData.users || {},
+                    presence: presenceSnap ? (presenceSnap.val() || {}) : {},
                     accounts: chatData.accounts || {},
                     channels: chatData.channels || {},
                     hiddenDms
@@ -276,8 +285,32 @@ export default async function handler(req, res) {
             case 'status': {
                 const { status } = payload;
                 if (status === 'online' || status === 'offline') {
-                    await db.ref(`/chat/users/${uid}/status`).set(status);
-                    await db.ref(`/chat/users/${uid}/lastSeen`).set(admin.database.ServerValue.TIMESTAMP);
+                    const update = {
+                        status,
+                        lastSeen: admin.database.ServerValue.TIMESTAMP
+                    };
+
+                    if (status === 'offline') {
+                        // Keep no place or game behind after a person leaves.
+                        update.place = null;
+                        update.gameId = null;
+                        update.gameName = null;
+                    } else {
+                        const place = String(payload.place || '');
+                        if (PRESENCE_PLACES.has(place)) update.place = place;
+
+                        if (place === 'game') {
+                            const gameId = String(payload.gameId || '');
+                            const gameName = String(payload.gameName || '').trim().slice(0, 120);
+                            update.gameId = /^[a-zA-Z0-9_-]{1,100}$/.test(gameId) ? gameId : null;
+                            update.gameName = gameName || null;
+                        } else {
+                            update.gameId = null;
+                            update.gameName = null;
+                        }
+                    }
+
+                    await db.ref(`/chat/users/${uid}`).update(update);
                 }
                 return res.status(200).json({ success: true });
             }

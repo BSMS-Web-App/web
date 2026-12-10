@@ -199,6 +199,7 @@ const DirectoryApp = {
                     ${badgesHtml}
                 </div>
                 <div class="u-username">@${this.escapeHTML(u.username)}</div>
+                ${this.presenceHTML(u)}
             </div>
         </div>
         `;
@@ -229,6 +230,74 @@ const DirectoryApp = {
         }
 
         grid.innerHTML = list.map(u => this.renderUserCard(u)).join('');
+    },
+
+    getPresenceInfo: function(u) {
+        if (window.BSMSPresence && BSMSPresence.describe) return BSMSPresence.describe(u && u.presence);
+        return { online: false, text: 'Offline' };
+    },
+
+    presenceHTML: function(u) {
+        const info = this.getPresenceInfo(u);
+        return `<div class="u-presence${info.online ? ' online' : ''}">${this.escapeHTML(info.text)}</div>`;
+    },
+
+    formatPlaytime: function(ms) {
+        const minutes = Math.floor((Number(ms) || 0) / 60000);
+        if (minutes < 1) return '0m';
+        const hours = Math.floor(minutes / 60);
+        const rest = minutes % 60;
+        if (!hours) return rest + 'm';
+        return hours + 'h' + (rest ? ' ' + rest + 'm' : '');
+    },
+
+    relativeDay: function(timestamp) {
+        const value = Number(timestamp) || 0;
+        if (!value) return 'Never';
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const then = new Date(value);
+        then.setHours(0, 0, 0, 0);
+        const days = Math.round((today - then) / 86400000);
+        if (days <= 0) return 'Today';
+        if (days === 1) return 'Yesterday';
+        if (days < 7) return days + ' days ago';
+        const date = new Date(value);
+        return date.toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
+        });
+    },
+
+    renderGameStats: function(u) {
+        const stats = (u && u.gameStats) || {};
+        const games = Array.isArray(stats.games) ? stats.games : [];
+        document.getElementById('pvCountGames').innerText = stats.gameCount || 0;
+
+        const c = document.getElementById('pvGamesPane');
+        if (!c) return;
+        if (!games.length) {
+            c.innerHTML = '<div class="pv-games-empty">This user has not played any games yet.</div>';
+            return;
+        }
+
+        const rows = games.map(game => `
+            <div class="pv-game-row">
+                <div style="min-width:0;">
+                    <div class="pv-game-name">${this.escapeHTML(game.name || game.id)}</div>
+                    <div class="pv-game-meta" style="text-align:left;">${this.formatPlaytime(game.total)} played</div>
+                </div>
+                <div class="pv-game-meta">${game.plays || 0} play${game.plays === 1 ? '' : 's'}<br>${this.relativeDay(game.last)}</div>
+            </div>`).join('');
+
+        c.innerHTML = `
+            <div class="pv-games-summary">
+                <div class="pv-games-stat"><strong>${this.formatPlaytime(stats.total)}</strong><span>Total play time</span></div>
+                <div class="pv-games-stat"><strong>${stats.gameCount || games.length}</strong><span>Games played</span></div>
+                <div class="pv-games-stat"><strong>${this.relativeDay(stats.lastPlayed)}</strong><span>Last played</span></div>
+            </div>
+            ${rows}`;
     },
 
     renderMarkdown: function(str) {
@@ -310,6 +379,14 @@ const DirectoryApp = {
         document.getElementById('pvCountFollowers').innerText = u.followersCount || 0;
         document.getElementById('pvCountFollowing').innerText = u.followingCount || 0;
         document.getElementById('pvBioText').innerHTML = u.bio ? this.renderMarkdown(u.bio) : '<span style="color:var(--fg2); font-style:italic;">This user hasn\'t written a biography yet.</span>';
+
+        const presenceInfo = this.getPresenceInfo(u);
+        const presenceEl = document.getElementById('pvPresence');
+        if (presenceEl) {
+            presenceEl.className = 'pv-presence' + (presenceInfo.online ? ' online' : '');
+            presenceEl.textContent = presenceInfo.text;
+        }
+        this.renderGameStats(u);
 
         document.getElementById('btnShareProfile').onclick = () => {
             const url = window.location.origin + '/users/#/' + encodeURIComponent(u.username);
