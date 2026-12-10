@@ -116,6 +116,7 @@ const pageFileLimiter = rateLimit({
                    req.path.startsWith('/audio/') ||
                    req.path.startsWith('/data/') ||
                    req.path.startsWith('/assets/') ||
+                   req.path.startsWith('/vendor/') ||
                    req.path.startsWith('/raw/') ||
                    req.path === '/chess' ||
                    req.path === '/chess.html'
@@ -1716,6 +1717,7 @@ app.use('/css', express.static(path.join(__dirname, 'css'), { dotfiles: 'deny', 
 app.use('/data', express.static(path.join(__dirname, 'data'), { dotfiles: 'deny', index: false }));
 app.use('/img', express.static(path.join(__dirname, 'img'), { dotfiles: 'deny', index: false }));
 app.use('/js', express.static(path.join(__dirname, 'js'), { dotfiles: 'deny', index: false }));
+app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three'), { dotfiles: 'deny', index: false }));
 
 // 404 handler
 app.use((req, res) => {
