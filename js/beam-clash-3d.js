@@ -3,8 +3,34 @@
  * Copyright © 2026 Jellyfish Jelly
  * SPDX-License-Identifier: AGPL-3.0-only
  */
-import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as THREE from '/vendor/three/build/three.module.js';
+
+function createStudioEnvScene() {
+  const envScene = new THREE.Scene();
+  const roomGeo = new THREE.BoxGeometry(30, 20, 30);
+  const roomMat = new THREE.MeshBasicMaterial({ color: 0x161224, side: THREE.BackSide });
+  envScene.add(new THREE.Mesh(roomGeo, roomMat));
+  const panelGeo = new THREE.PlaneGeometry(10, 6);
+  const warmMat = new THREE.MeshBasicMaterial({ color: 0xffd1a3, side: THREE.DoubleSide });
+  const coolMat = new THREE.MeshBasicMaterial({ color: 0x7db3ff, side: THREE.DoubleSide });
+  const warmPanel = new THREE.Mesh(panelGeo, warmMat);
+  warmPanel.position.set(10, 6, 8);
+  warmPanel.lookAt(0, 0, 0);
+  const coolPanel = new THREE.Mesh(panelGeo, coolMat);
+  coolPanel.position.set(-10, 5, -6);
+  coolPanel.lookAt(0, 0, 0);
+  envScene.add(warmPanel, coolPanel);
+  return {
+    scene: envScene,
+    dispose() {
+      roomGeo.dispose();
+      roomMat.dispose();
+      panelGeo.dispose();
+      warmMat.dispose();
+      coolMat.dispose();
+    },
+  };
+}
 
 // Pre-allocated math scratchpads (zero per-frame GC)
 const _v1 = new THREE.Vector3();
@@ -421,8 +447,10 @@ export function mountBeamClash3D(container, clashRef) {
 
   // Mandatory Studio Environment Reflection
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const envRig = createStudioEnvScene();
+  const envTex = pmrem.fromScene(envRig.scene, 0.04).texture;
   scene.environment = envTex;
+  envRig.dispose();
   pmrem.dispose();
   track(envTex);
 
