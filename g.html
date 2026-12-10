@@ -43,6 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <link rel="stylesheet" href="/css/styles.css">
 <link rel="stylesheet" href="/css/g.css">
 <link rel="stylesheet" href="/css/g-stats.css">
+<link rel="stylesheet" href="/css/g-report.css">
 <script src="/js/updates.js" defer></script>
 </head>
 <body>
@@ -64,6 +65,26 @@ SPDX-License-Identifier: AGPL-3.0-only
 </div>
 
 <main id="mainContent"><div class="hero"><h1>Game <span>Vault</span></h1><p>Browse the 55GMS collection and launch games directly from the Game Vault.</p></div><div class="search-container"><div class="vault-toolbar"><input type="search" id="gameSearch" class="search-bar" placeholder="Search games..." autocomplete="off"><label class="vault-grid-size" for="gameGridSize">Per row <select id="gameGridSize" aria-label="Games per row"></select></label><button type="button" id="gameStatsBtn" class="btn sec vault-stats-btn" data-ga="games_stats_btn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 20v-7m5 7V6m5 14v-4"/></svg><span>My Stats</span></button></div><div class="az-filters" id="azFilters"></div></div><div class="launcher-container"><div class="launcher-grid" id="gamesGrid"><div class="games-empty">Loading game library…</div></div></div></main>
+
+<!-- Report broken game popup -->
+<div id="reportGameOverlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="reportGameHeading" onclick="if(event.target===this) closePopup('reportGameOverlay')">
+  <div class="popup report-game-popup">
+    <button type="button" class="report-game-close" aria-label="Close report form" onclick="closePopup('reportGameOverlay')">×</button>
+    <h2 id="reportGameHeading">Report a broken game</h2>
+    <div id="reportGameName" class="report-game-name">Game</div>
+    <div id="reportGameMessage" class="report-game-message" role="status" hidden></div>
+    <form id="reportGameForm">
+      <label class="report-game-label" for="reportGameProblem">What went wrong?</label>
+      <textarea id="reportGameProblem" rows="4" maxlength="5000" required placeholder="Example: the game loads, but the Start button does nothing."></textarea>
+      <label class="report-game-label" for="reportGameSteps">Steps to reproduce (optional)</label>
+      <textarea id="reportGameSteps" rows="3" maxlength="2500" placeholder="1. Open the game&#10;2. Select Start&#10;3. Describe what happened"></textarea>
+      <div class="report-game-actions">
+        <button type="submit" class="btn" id="reportGameSubmit">Submit bug report</button>
+        <button type="button" class="btn sec" onclick="closePopup('reportGameOverlay')">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
 <!-- Game Playtime Stats -->
 <div id="gameStatsModal" class="overlay stats-overlay" role="dialog" aria-modal="true" aria-labelledby="gameStatsTitle">
   <div class="popup stats-popup">
