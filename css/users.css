@@ -234,6 +234,14 @@ a { color: var(--accent); text-decoration: none; }
     padding: 12px; background: var(--section-bg); border: 1px solid var(--section-border);
     border-radius: 12px; margin-bottom: 10px;
 }
+.pv-game-thumb {
+    width: 64px; height: 64px; flex: 0 0 64px; border-radius: 9px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; background: var(--input-bg);
+    color: var(--fg2); font-weight: bold; font-size: 1.1rem;
+}
+.pv-game-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pv-game-info { flex: 1; min-width: 0; }
+.pv-game-info .pv-game-meta { text-align: left; }
 .pv-game-name { font-size: 1.1rem; color: var(--fg); font-weight: bold; overflow: hidden; text-overflow: ellipsis; }
 .pv-game-meta { font-size: 0.9rem; color: var(--fg2); white-space: nowrap; text-align: right; }
 .pv-games-empty { text-align: center; padding: 30px; color: var(--fg2); }
