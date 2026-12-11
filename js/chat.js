@@ -2636,6 +2636,90 @@ const AudioManager = {
     }
 };
 
+const ReportManager = {
+    msgId: null,
+    MAX_DETAILS: 1000,
+    open: function(msgId) {
+        const c = State.channels[State.activeChannelId];
+        const m = c && c.messages[msgId];
+        if (!m) return;
+        this.msgId = msgId;
+        document.getElementById('reportMessagePreview').textContent =
+            'From ' + Utils.displayName(m.senderUid, c) + ': ' + this.previewText(m).slice(0, 500);
+        document.getElementById('reportMessageReason').value = 'harassment';
+        const details = document.getElementById('reportMessageDetails');
+        details.value = '';
+        details.oninput = () => {
+            document.getElementById('reportMessageCount').textContent = details.value.length + '/' + this.MAX_DETAILS;
+        };
+        document.getElementById('reportMessageStatus').textContent = '';
+        document.getElementById('reportMessageCount').textContent = '0/' + this.MAX_DETAILS;
+        const btn = document.getElementById('reportMessageSubmit');
+        btn.disabled = false;
+        btn.textContent = 'Send report';
+        document.getElementById('reportMessageModal').classList.add('show');
+    },
+    close: function() {
+        document.getElementById('reportMessageModal').classList.remove('show');
+        this.msgId = null;
+    },
+    previewText: function(m) {
+        if (m.contentType === 'audio') return 'Voice message';
+        if (['file', 'image', 'video'].includes(m.contentType)) return 'Attachment: ' + (m.attachmentName || m.contentType);
+        if (m.contentType === 'poll') return 'Poll: ' + ((m.content && m.content.pollQuestion) || 'Untitled poll');
+        if (m.contentType === 'invite') return 'Group invite';
+        return String(m.content || '');
+    },
+    submit: async function() {
+        if (!this.msgId) return;
+        const c = State.channels[State.activeChannelId];
+        const m = c && c.messages[this.msgId];
+        if (!m) {
+            UI.showToast('This message is no longer loaded. Reload the chat and try again.', 'error');
+            return;
+        }
+        const btn = document.getElementById('reportMessageSubmit');
+        const status = document.getElementById('reportMessageStatus');
+        const details = document.getElementById('reportMessageDetails').value.trim();
+        const reason = document.getElementById('reportMessageReason').value;
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+        status.textContent = '';
+        try {
+            const res = await fetch('/api/reports', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Session-ID': (localStorage.getItem('session_id') || '').trim()
+                },
+                body: JSON.stringify({
+                    type: 'message',
+                    reason: reason,
+                    description: details,
+                    message: {
+                        id: this.msgId,
+                        conversationId: c._id,
+                        conversationType: c._type,
+                        conversationName: String(c.name || ''),
+                        senderUid: m.senderUid || '',
+                        senderName: Utils.displayName(m.senderUid, c),
+                        text: this.previewText(m),
+                        timestamp: Number(m.timestamp) || null
+                    }
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw Error(data.error || 'The report could not be sent.');
+            UI.showToast('Report sent to the moderators.', 'success');
+            this.close();
+        } catch (e) {
+            status.textContent = e.message || 'The report could not be sent. Please try again.';
+            btn.disabled = false;
+            btn.textContent = 'Send report';
+        }
+    }
+};
+
 const ContextMenu = {
     targetId: null,
     init: function() {
@@ -2658,6 +2742,7 @@ const ContextMenu = {
         document.getElementById('ctxBtnCopy').style.display = m.contentType === 'text' ? 'flex' : 'none';
         document.getElementById('ctxBtnMod').style.display = (isMod && !isMine) ? 'flex' : 'none';
         document.getElementById('ctxBtnPin').style.display = isMod ? 'flex' : 'none';
+        document.getElementById('ctxBtnReport').style.display = (isMine || m.status?.unsent || m.status?.deletedByMod) ? 'none' : 'flex';
         document.getElementById('ctxPinText').innerText = c.messages[msgId]?.status?.pinned ? 'Unpin' : 'Pin';
 
         if(isMine || (isMod && !isMine)) document.getElementById('ctxDivDanger').style.display = 'block';
@@ -2738,6 +2823,11 @@ const ContextMenu = {
         const m = c.messages[this.targetId];
         if(m.contentType === 'text' && m.content) { navigator.clipboard.writeText(m.content); UI.showToast("Message copied!", 'success'); }
         this.close();
+    },
+    report: function() {
+        const id = this.targetId;
+        this.close();
+        if (id) ReportManager.open(id);
     },
     pin: async function() {
         if (!this.targetId || !State.activeChannelId) return;

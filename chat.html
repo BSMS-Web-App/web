@@ -39,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <link rel="stylesheet" href="/css/styles.css">
 <link rel="stylesheet" href="/css/chat.css">
 <link rel="stylesheet" href="/css/voice-chat.css">
-<script src="/js/legal-updates.js" defer></script>
+<script src="/js/updates.js" defer></script>
 </head>
 <body>
 
@@ -540,9 +540,39 @@ SPDX-License-Identifier: AGPL-3.0-only
     <button class="ctx-item" id="ctxBtnReply" onclick="ContextMenu.reply()" data-ga="ctx_reply"><svg class="ic"><use href="#ico-reply"></use></svg> Reply</button>
     <button class="ctx-item" id="ctxBtnEdit" onclick="ContextMenu.edit()" data-ga="ctx_edit"><svg class="ic"><use href="#ico-edit"></use></svg> Edit</button>
     <button class="ctx-item" id="ctxBtnPin" onclick="ContextMenu.pin()" data-ga="ctx_pin"><svg class="ic"><use href="#ico-pin"></use></svg> <span id="ctxPinText">Pin</span></button>
+    <button class="ctx-item" id="ctxBtnReport" onclick="ContextMenu.report()" data-ga="ctx_report"><svg class="ic"><use href="#ico-shield"></use></svg> Report message</button>
     <div class="ctx-divider" id="ctxDivDanger"></div>
     <button class="ctx-item danger" id="ctxBtnMod" onclick="ContextMenu.moderate()" data-ga="ctx_moderate"><svg class="ic"><use href="#ico-shield"></use></svg> Moderate (Delete)</button>
     <button class="ctx-item danger" id="ctxBtnUnsend" onclick="ContextMenu.unsend()" data-ga="ctx_unsend"><svg class="ic"><use href="#ico-trash"></use></svg> Unsend</button>
+</div>
+
+<div id="reportMessageModal" class="overlay layer-top" onclick="if(event.target===this) ReportManager.close()">
+    <div class="modal-card" style="max-width: 480px;">
+        <h2>Report message</h2>
+        <p>Tell the moderators why this message breaks the rules. Your username is included with the report.</p>
+        <div id="reportMessagePreview" style="background:var(--section-bg); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:16px; font-size:1rem; color:var(--fg); white-space:pre-wrap; overflow-wrap:anywhere; max-height:110px; overflow-y:auto;"></div>
+        <label for="reportMessageReason" style="font-size:0.95rem; font-weight:600; color:var(--fg2); margin-bottom:6px;">Reason</label>
+        <select id="reportMessageReason" class="input-field" style="margin:0 0 14px;" required>
+            <option value="harassment">Harassment or bullying</option>
+            <option value="spam">Spam or flooding</option>
+            <option value="hate">Hateful content</option>
+            <option value="sexual">Sexual content</option>
+            <option value="violence">Violence or threats</option>
+            <option value="personal_info">Shares private information</option>
+            <option value="impersonation">Impersonation</option>
+            <option value="other">Other</option>
+        </select>
+        <label for="reportMessageDetails" style="font-size:0.95rem; font-weight:600; color:var(--fg2); margin-bottom:6px;">Details (optional)</label>
+        <textarea id="reportMessageDetails" class="input-field" rows="3" maxlength="1000" placeholder="Add anything the moderators should know." style="margin:0 0 6px; resize:vertical;"></textarea>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; min-height:20px;">
+            <span id="reportMessageStatus" style="font-size:0.9rem; color:var(--fg2);"></span>
+            <span id="reportMessageCount" style="font-size:0.8rem; color:var(--fg2);">0/1000</span>
+        </div>
+        <div style="display:flex; gap:12px;">
+            <button type="button" class="btn sec" style="flex:1; margin:0;" onclick="ReportManager.close()">Cancel</button>
+            <button type="button" class="btn" id="reportMessageSubmit" style="flex:1; margin:0;" onclick="ReportManager.submit()">Send report</button>
+        </div>
+    </div>
 </div>
 
 <div id="appShell">

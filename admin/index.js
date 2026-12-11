@@ -23,6 +23,7 @@ const Admin = {
         
         if (tabId === 'users' || tabId === 'devices') this.loadUsers();
         if (tabId === 'announcements') this.loadAnnouncements();
+        if (tabId === 'updates') this.loadUpdates();
         if (tabId === 'reports') this.loadReports();
         if (tabId === 'support') this.loadSupportConversations();
         if (tabId === 'db') this.loadDB();
@@ -55,8 +56,13 @@ const Admin = {
 
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+            const error = new Error(data.error || res.statusText || 'Admin API request failed.');
+            if (res.status === 428 && data.code === 'LEGAL_ACCEPTANCE_REQUIRED') {
+                error.code = data.code;
+                throw error;
+            }
             alert("Admin API Error: " + (data.error || res.statusText));
-            throw new Error(data.error);
+            throw error;
         }
         return data;
     },
@@ -117,7 +123,10 @@ const Admin = {
             const modBanner = document.getElementById('mod-banner');
             const bulkBtn = document.getElementById('bulk-ban-btn');
             const navDb = document.getElementById('nav-btn-db');
+            const navUpdates = document.getElementById('nav-btn-updates');
             const selectAllBox = document.getElementById('bulk-select-all');
+
+            if (navUpdates) navUpdates.style.display = this.callerRole === 'owner' ? 'block' : 'none';
 
             // Strictly: Only OWNER can access raw DB inspector!
             if (this.callerRole === 'owner') {
@@ -145,6 +154,10 @@ const Admin = {
             this.renderUsers();
             this.renderBannedDevices();
         } catch (e) {
+            if (e.code === 'LEGAL_ACCEPTANCE_REQUIRED') {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--fg2)">Accept the required legal updates to continue using the Admin Console.</td></tr>';
+                return;
+            }
             tbody.innerHTML = '<tr><td colspan="8" style="color:var(--danger)">Failed to load accounts. Ensure your account has staff privileges.</td></tr>';
         }
     },
@@ -883,7 +896,7 @@ const Admin = {
         const filtered = this.reportsCache.filter(report => {
             if (this.reportFilter !== 'all' && report.type !== this.reportFilter) return false;
             if (statusFilter !== 'all' && (report.status || 'open') !== statusFilter) return false;
-            const haystack = [report.title, report.description, report.category, report.reporterUsername, report.reporterDisplayName, report.page].join(' ').toLowerCase();
+            const haystack = [report.title, report.description, report.category, report.reporterUsername, report.reporterDisplayName, report.page, report.reason, report.message && report.message.senderName, report.message && report.message.text].join(' ').toLowerCase();
             return !query || haystack.includes(query);
         });
         list.replaceChildren();
@@ -898,7 +911,7 @@ const Admin = {
             const card = document.createElement('article');
             card.style.cssText = 'background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:clamp(16px,3vw,22px);display:flex;flex-direction:column;gap:12px;';
             const type = document.createElement('div');
-            type.textContent = report.type === 'feature' ? 'FEATURE REQUEST' : 'BUG REPORT';
+            type.textContent = report.type === 'feature' ? 'FEATURE REQUEST' : report.type === 'message' ? 'MESSAGE REPORT' : 'BUG REPORT';
             type.style.cssText = 'font-size:11px;font-weight:800;letter-spacing:.06em;color:' + (report.type === 'feature' ? 'var(--accent,#a78bfa)' : 'var(--red)') + ';';
             const title = document.createElement('h2');
             title.textContent = report.title || 'Untitled submission';
@@ -910,6 +923,29 @@ const Admin = {
             description.textContent = report.description || '';
             description.style.cssText = 'line-height:1.65;overflow-wrap:anywhere;white-space:pre-wrap;';
             card.append(type, title, meta, description);
+            if (report.message) {
+                const msg = report.message;
+                const reasons = {
+                    harassment: 'Harassment or bullying', spam: 'Spam or flooding', hate: 'Hateful content',
+                    sexual: 'Sexual content', violence: 'Violence or threats', personal_info: 'Shares private information',
+                    impersonation: 'Impersonation', other: 'Other'
+                };
+                const block = document.createElement('div');
+                block.style.cssText = 'background:var(--panel-alt);padding:12px 14px;border-radius:10px;border-left:3px solid var(--red);display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere;';
+                const reason = document.createElement('div');
+                const reasonLabel = document.createElement('strong');
+                reasonLabel.textContent = 'Reason: ';
+                reason.append(reasonLabel, document.createTextNode(reasons[msg.reason || report.reason] || report.reason || 'Not stated'));
+                const sender = document.createElement('div');
+                sender.textContent = 'Sender: ' + (msg.senderName || 'Unknown user') + ' (' + (msg.senderUid || 'unknown') + ')';
+                const convo = document.createElement('div');
+                convo.textContent = 'Conversation: ' + (msg.conversationName || 'Untitled') + ' · ' + (msg.conversationType || 'dms') + ' · ' + (msg.conversationId || '') + ' · message ' + (msg.id || '');
+                const quote = document.createElement('div');
+                quote.textContent = msg.text || '(no text in this message)';
+                quote.style.cssText = 'white-space:pre-wrap;padding:8px 10px;background:var(--panel);border-radius:8px;';
+                block.append(reason, sender, convo, quote);
+                card.appendChild(block);
+            }
             if (report.page) {
                 const page = document.createElement('div');
                 page.textContent = 'Page: ' + report.page;
@@ -926,6 +962,31 @@ const Admin = {
                 body.style.marginTop = '6px';
                 steps.append(label, body);
                 card.appendChild(steps);
+            }
+            const threadItems = Object.values(report.messages || {})
+                .filter(item => item && typeof item === 'object')
+                .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+            if (threadItems.length) {
+                const thread = document.createElement('div');
+                thread.style.cssText = 'display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--border);padding-top:12px;';
+                const threadLabel = document.createElement('strong');
+                threadLabel.textContent = 'Conversation with the submitter';
+                threadLabel.style.cssText = 'font-size:12px;color:var(--fg2);letter-spacing:.04em;text-transform:uppercase;';
+                thread.appendChild(threadLabel);
+                threadItems.forEach(item => {
+                    const staff = item.sender === 'staff';
+                    const row = document.createElement('div');
+                    row.style.cssText = 'max-width:min(88%,680px);align-self:' + (staff ? 'flex-end' : 'flex-start') + ';padding:10px 13px;border-radius:12px;border:1px solid ' + (staff ? 'rgba(187,0,30,.42)' : 'var(--border)') + ';background:' + (staff ? 'rgba(187,0,30,.11)' : 'rgba(255,255,255,.045)') + ';';
+                    const itemMeta = document.createElement('div');
+                    itemMeta.style.cssText = 'font-size:11px;color:var(--fg2);margin-bottom:4px;';
+                    itemMeta.textContent = (staff ? (item.senderName || 'Staff') : 'Submitter') + ' · ' + (item.createdAt ? new Date(Number(item.createdAt)).toLocaleString() : 'No date');
+                    const itemBody = document.createElement('div');
+                    itemBody.textContent = item.body || '';
+                    itemBody.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;';
+                    row.append(itemMeta, itemBody);
+                    thread.appendChild(row);
+                });
+                card.appendChild(thread);
             }
             const controls = document.createElement('div');
             controls.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border-top:1px solid var(--border);padding-top:14px;';
@@ -955,9 +1016,25 @@ const Admin = {
             notes.readOnly = !canManage;
             notesLabel.appendChild(notes);
             controls.append(statusLabel, notesLabel);
+            if (canManage) {
+                const replyLabel = document.createElement('label');
+                replyLabel.textContent = 'Reply to submitter';
+                replyLabel.style.cssText = 'display:flex;flex-direction:column;gap:6px;color:var(--fg2);font-size:12px;font-weight:700;';
+                const reply = document.createElement('textarea');
+                reply.id = 'report-reply-' + report.id;
+                reply.rows = 2;
+                reply.maxLength = 2000;
+                reply.placeholder = 'Visible to the submitter on the support page';
+                replyLabel.appendChild(reply);
+                controls.appendChild(replyLabel);
+            }
             const actions = document.createElement('div');
             actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;';
             if (canManage) {
+                const send = document.createElement('button');
+                send.className = 'btn sec sm';
+                send.textContent = 'Send reply';
+                send.addEventListener('click', () => this.replyReport(report.id));
                 const save = document.createElement('button');
                 save.className = 'btn';
                 save.textContent = 'Save changes';
@@ -966,7 +1043,7 @@ const Admin = {
                 remove.className = 'btn warn sm';
                 remove.textContent = 'Delete';
                 remove.addEventListener('click', () => this.removeReport(report.id));
-                actions.append(save, remove);
+                actions.append(send, save, remove);
             } else {
                 actions.textContent = 'Read-only';
                 actions.style.color = 'var(--fg2)';
@@ -985,6 +1062,19 @@ const Admin = {
             await this.apiCall('updateReport', { reportId, status, adminNotes });
             await this.loadReports();
         } catch (error) {}
+    },
+
+    replyReport: async function(reportId) {
+        if (this.callerRole !== 'owner' && this.callerRole !== 'admin') return;
+        const input = document.getElementById('report-reply-' + reportId);
+        const message = (input?.value || '').trim();
+        if (!message) return;
+        try {
+            await this.apiCall('replyReport', { reportId, message });
+            await this.loadReports();
+        } catch (error) {
+            alert('Error sending reply: ' + error.message);
+        }
     },
 
     removeReport: async function(reportId) {
@@ -1117,6 +1207,319 @@ const Admin = {
         } catch (_) {}
     },
 
+    loadUpdates: async function(forcePolicyReload = false) {
+        const list = document.getElementById('updates-list');
+        const status = document.getElementById('update-publish-status');
+        if (this.callerRole !== 'owner') {
+            if (list) list.textContent = 'Only the platform owner can manage website releases.';
+            return;
+        }
+        const policyValuesAtStart = Object.fromEntries(['terms', 'privacy'].map(key => [
+            key, document.getElementById('update-' + key)?.value || ''
+        ]));
+        const hasPolicyDrafts = ['terms', 'privacy'].some(key => {
+            const field = document.getElementById('update-' + key);
+            return field?.dataset.originalContent !== undefined &&
+                field.value.trim() !== field.dataset.originalContent.trim();
+        });
+        if (forcePolicyReload && hasPolicyDrafts &&
+            !window.confirm('Discard your unsaved Terms or Privacy edits and reload the latest published policy text?')) return;
+        if (list) list.textContent = 'Loading published releases...';
+        try {
+            const response = await fetch('/api/updates', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Session-ID': localStorage.getItem('session_id') || '' },
+                body: JSON.stringify({ action: 'admin-list' }),
+                cache: 'no-store'
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const error = new Error(data.error || 'Could not load website releases.');
+                error.status = response.status;
+                error.data = data;
+                throw error;
+            }
+            if (list) {
+                list.replaceChildren();
+                const releases = Array.isArray(data.releases) ? data.releases : [];
+                if (data.documents) {
+                    for (const key of ['terms', 'privacy']) {
+                        const field = document.getElementById('update-' + key);
+                        if (!field) continue;
+                        let currentContent = data.documents[key]?.content || '';
+                        if (!currentContent) {
+                            try {
+                                const page = await fetch(key === 'terms' ? '/terms?embed=1' : '/privacy?embed=1', { cache: 'no-store' });
+                                if (page.ok) {
+                                    const html = await page.text();
+                                    const parsed = new DOMParser().parseFromString(html, 'text/html');
+                                    const main = parsed.querySelector('main');
+                                    if (main) {
+                                        main.querySelectorAll('script,style,button,nav,form').forEach(node => node.remove());
+                                        const toMarkdown = node => {
+                                            if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
+                                            if (node.nodeType !== Node.ELEMENT_NODE) return '';
+                                            const tag = node.tagName.toLowerCase();
+                                            const inner = Array.from(node.childNodes).map(toMarkdown).join('');
+                                            if (/^h[1-6]$/.test(tag)) return '#'.repeat(Number(tag[1])) + ' ' + inner.trim() + '\n\n';
+                                            if (tag === 'p' || tag === 'div' || tag === 'section') return inner.trim() + '\n\n';
+                                            if (tag === 'strong' || tag === 'b') return '**' + inner + '**';
+                                            if (tag === 'em' || tag === 'i') return '*' + inner + '*';
+                                            if (tag === 'a') return '[' + inner.trim() + '](' + (node.getAttribute('href') || '') + ')';
+                                            if (tag === 'br') return '\n';
+                                            if (tag === 'li') return '- ' + inner.trim() + '\n';
+                                            if (tag === 'ul' || tag === 'ol') return inner + '\n';
+                                            if (tag === 'blockquote') return inner.trim().split('\n').map(line => '> ' + line).join('\n') + '\n\n';
+                                            return inner;
+                                        };
+                                        currentContent = toMarkdown(main).replace(/\n{3,}/g, '\n\n').trim();
+                                    }
+                                }
+                            } catch (_) {}
+                        }
+                        const originalContent = field.dataset.originalContent;
+                        const editedWhileLoading = originalContent === undefined &&
+                            field.value !== policyValuesAtStart[key];
+                        const hasUnsavedChanges = !forcePolicyReload && (
+                            editedWhileLoading || (originalContent !== undefined &&
+                                field.value.trim() !== originalContent.trim())
+                        );
+                        const currentVersion = data.documents?.[key]?.version || (key === 'terms' ? '1.0.1' : '1.0.2');
+                        if (!hasUnsavedChanges) {
+                            field.value = currentContent;
+                            field.dataset.originalContent = currentContent;
+                            field.dataset.originalVersion = currentVersion;
+                        } else if (editedWhileLoading) {
+                            field.dataset.originalContent = currentContent;
+                            field.dataset.originalVersion = currentVersion;
+                        }
+                    }
+                }
+                if (!releases.length) list.textContent = 'No website releases have been published yet.';
+                releases.forEach(release => {
+                    const card = document.createElement('article');
+                    card.style.cssText = 'padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--panel);';
+                    const heading = document.createElement('div');
+                    heading.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;';
+                    const version = document.createElement('strong');
+                    version.textContent = release.version || 'Website update';
+                    version.style.cssText = 'font-family:var(--font-brand);font-size:19px;color:var(--fg);';
+                    const date = document.createElement('span');
+                    date.textContent = Number(release.publishedAt) ? new Date(Number(release.publishedAt)).toLocaleString() : '';
+                    date.style.cssText = 'font-size:12px;color:var(--fg2);';
+                    heading.append(version, date);
+                    const body = document.createElement('div');
+                    body.style.cssText = 'margin-top:9px;color:var(--fg2);line-height:1.6;';
+                    body.innerHTML = this.parseMarkdown(release.content || '');
+                    card.append(heading, body);
+                    if (release.detailsUrl) {
+                        const link = document.createElement('a');
+                        link.href = release.detailsUrl;
+                        link.target = '_blank';
+                        link.rel = 'noopener noreferrer';
+                        link.textContent = 'View full release notes on GitHub';
+                        link.style.cssText = 'display:inline-block;margin-top:10px;color:var(--red);font-weight:700;';
+                        card.appendChild(link);
+                    }
+                    const controls = document.createElement('div');
+                    controls.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);';
+                    const edit = document.createElement('button');
+                    edit.type = 'button'; edit.className = 'btn sec sm'; edit.textContent = 'Edit';
+                    edit.addEventListener('click', () => this.editUpdate(release));
+                    const remove = document.createElement('button');
+                    remove.type = 'button'; remove.className = 'btn warn sm'; remove.textContent = 'Delete';
+                    remove.addEventListener('click', () => this.deleteUpdate(release.id));
+                    controls.append(edit, remove);
+                    card.appendChild(controls);
+                    list.appendChild(card);
+                });
+            }
+            if (status && status.textContent === 'Loading releases...') status.textContent = '';
+        } catch (error) {
+            if (list) list.textContent = error.message;
+            if (status) status.textContent = error.message;
+            if (error.status === 428) window.BSMSUpdates?.check?.();
+        }
+    },
+
+
+    editUpdate: function(release) {
+        const card = document.getElementById('update-create-card');
+        if (!card || !release?.id) return;
+        const currentEditId = card.dataset.editingId || '';
+        const hasReleaseDraft = ['update-version', 'update-details-url', 'update-content', 'update-starts-on', 'update-release-date']
+            .some(id => Boolean(document.getElementById(id)?.value));
+        if (hasReleaseDraft && currentEditId !== release.id &&
+            !window.confirm('Discard the unsaved release draft and load this release instead?')) return;
+        card.dataset.editingId = release.id;
+        document.getElementById('update-editor-heading').textContent = 'Edit Website Release';
+        document.getElementById('update-version').value = release.version || '';
+        document.getElementById('update-details-url').value = release.detailsUrl || '';
+        document.getElementById('update-content').value = release.content || '';
+        const toDate = value => { if (!(Number(value) > 0)) return ''; const date = new Date(Number(value)); return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0'); };
+        document.getElementById('update-starts-on').value = toDate(release.startsAt || release.publishedAt);
+        document.getElementById('update-release-date').value = toDate(release.releaseDate || release.publishedAt);
+        document.getElementById('update-publish-btn').textContent = 'Save Release Changes';
+        document.getElementById('update-cancel-edit-btn').style.display = '';
+        this.updateReleasePreview();
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+
+    cancelUpdateEdit: function() {
+        const card = document.getElementById('update-create-card');
+        if (card) delete card.dataset.editingId;
+        ['update-version', 'update-details-url', 'update-content', 'update-starts-on', 'update-release-date'].forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });
+        document.getElementById('update-editor-heading').textContent = 'Create a Website Release';
+        document.getElementById('update-publish-btn').textContent = 'Publish Website Update';
+        document.getElementById('update-cancel-edit-btn').style.display = 'none';
+        this.updateReleasePreview();
+    },
+
+    deleteUpdate: async function(id) {
+        if (this.callerRole !== 'owner' || !id) return;
+        const status = document.getElementById('update-publish-status');
+        if (!window.confirm('Delete this release? It will no longer appear in the updates popup for any account.')) return;
+        try {
+            const response = await fetch('/api/updates', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Session-ID': localStorage.getItem('session_id') || '' }, body: JSON.stringify({ action: 'delete', id }), cache: 'no-store' });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const error = new Error(data.error || 'The release could not be deleted.');
+                error.status = response.status;
+                error.data = data;
+                throw error;
+            }
+            if (document.getElementById('update-create-card')?.dataset.editingId === id) this.cancelUpdateEdit();
+            if (status) status.textContent = 'Release deleted. It will no longer be shown to users.';
+            await this.loadUpdates();
+        } catch (error) { if (status) status.textContent = error.message; if (error.status === 428) window.BSMSUpdates?.check?.(); }
+    },
+
+    updateReleasePreview: function() {
+        const preview = document.getElementById('update-preview');
+        const content = document.getElementById('update-content')?.value || '';
+        if (!preview) return;
+        preview.innerHTML = content.trim()
+            ? this.parseMarkdown(content)
+            : '<span style="color:var(--fg2);font-style:italic;">Your release preview will appear here.</span>';
+    },
+
+    insertUpdateMarkdown: function(before, after, placeholder) {
+        const textarea = document.getElementById('update-content');
+        if (!textarea) return;
+        const start = textarea.selectionStart;
+        const end = textarea.selectionEnd;
+        const selected = textarea.value.slice(start, end) || placeholder;
+        textarea.setRangeText(before + selected + after, start, end, 'select');
+        textarea.focus();
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+
+    publishUpdate: async function() {
+        const version = document.getElementById('update-version')?.value.trim() || '';
+        const content = document.getElementById('update-content')?.value.trim() || '';
+        const detailsUrl = document.getElementById('update-details-url')?.value.trim() || '';
+        const button = document.getElementById('update-publish-btn');
+        const status = document.getElementById('update-publish-status');
+        if (this.callerRole !== 'owner') {
+            if (status) status.textContent = 'Only the platform owner can publish website updates.';
+            return;
+        }
+        if (!version || !content) {
+            if (status) status.textContent = 'Enter a version number and release details before publishing.';
+            return;
+        }
+        const uninitializedPolicyDraft = ['terms', 'privacy'].some(key => {
+            const field = document.getElementById('update-' + key);
+            return field && field.dataset.originalContent === undefined && field.value.trim();
+        });
+        if (uninitializedPolicyDraft) {
+            if (status) status.textContent = 'Refresh the release editor before publishing policy changes so the current document version can be checked.';
+            return;
+        }
+        if (button) { button.disabled = true; button.textContent = 'Publishing...'; }
+        if (status) status.textContent = 'Publishing release...';
+        try {
+            const response = await fetch('/api/updates', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-Session-ID': localStorage.getItem('session_id') || '' },
+                body: JSON.stringify((() => {
+                    const changedPolicies = ['terms', 'privacy'].filter(key => {
+                        const field = document.getElementById('update-' + key);
+                        return field && field.dataset.originalContent !== undefined &&
+                            field.value.trim() !== field.dataset.originalContent.trim();
+                    });
+                    const editingId = document.getElementById('update-create-card')?.dataset.editingId || '';
+                    const startsOn = document.getElementById('update-starts-on')?.value || '';
+                    const releaseDate = document.getElementById('update-release-date')?.value || '';
+                    const offsetForDate = value => {
+                        const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                        return match
+                            ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTimezoneOffset()
+                            : new Date().getTimezoneOffset();
+                    };
+                    return {
+                        action: editingId ? 'edit' : 'publish',
+                        id: editingId || undefined,
+                        version,
+                        content,
+                        detailsUrl,
+                        startsOn,
+                        releaseDate,
+                        timezoneOffset: new Date().getTimezoneOffset(),
+                        timezoneOffsets: { startsOn: offsetForDate(startsOn), releaseDate: offsetForDate(releaseDate) },
+                        policies: Object.fromEntries(changedPolicies.map(key => [key, document.getElementById('update-' + key).value])),
+                        policyVersions: Object.fromEntries(changedPolicies.map(key => [key, document.getElementById('update-' + key).dataset.originalVersion || (key === 'terms' ? '1.0.1' : '1.0.2')]))
+                    };
+                })()),
+                cache: 'no-store'
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                const error = new Error(data.error || 'The release could not be published.');
+                error.status = response.status;
+                error.data = data;
+                throw error;
+            }
+            document.getElementById('update-create-card').dataset.editingId = '';
+            document.getElementById('update-version').value = '';
+            document.getElementById('update-details-url').value = '';
+            document.getElementById('update-starts-on').value = '';
+            document.getElementById('update-release-date').value = '';
+            document.getElementById('update-editor-heading').textContent = 'Create a Website Release';
+            document.getElementById('update-publish-btn').textContent = 'Publish Website Update';
+            document.getElementById('update-cancel-edit-btn').style.display = 'none';
+            document.getElementById('update-content').value = '';
+            ['terms', 'privacy'].forEach(key => {
+                const field = document.getElementById('update-' + key);
+                if (field) {
+                    delete field.dataset.edited;
+                    delete field.dataset.originalContent;
+                    delete field.dataset.originalVersion;
+                }
+            });
+            this.updateReleasePreview();
+            const policyNames = (data.changedPolicies || []).map(key => key === 'terms' ? 'Terms of Service' : 'Privacy Policy');
+            if (status) {
+                status.textContent = policyNames.length
+                    ? 'Version ' + data.release.version + ' was saved, and ' + policyNames.join(' and ') + ' were updated. Users must review the new policy version(s).'
+                    : (data.changed === false ? 'Release saved; no release fields changed.' : 'Version ' + data.release.version + ' was published successfully.');
+            }
+            // Publishing new legal text also changes the owner's required
+            // acknowledgment; check immediately instead of waiting for focus.
+            window.BSMSUpdates?.check?.();
+            await this.loadUpdates();
+        } catch (error) {
+            if (status) status.textContent = error.message;
+            if (error.status === 428) window.BSMSUpdates?.check?.();
+        } finally {
+            const editing = Boolean(document.getElementById('update-create-card')?.dataset.editingId);
+            if (button) {
+                button.disabled = false;
+                button.textContent = editing ? 'Save Release Changes' : 'Publish Website Update';
+            }
+        }
+    },
+
     escapeHTML: function(str) {
         if (!str) return '';
         return String(str)
@@ -1129,36 +1532,82 @@ const Admin = {
 
     parseMarkdown: function(text) {
         if (!text) return '';
-        let escaped = this.escapeHTML(text);
+        const inline = value => this.escapeHTML(value)
+            .replace(/&lt;u&gt;(.*?)&lt;\/u&gt;/gi, '<u>$1</u>')
+            .replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')
+            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/~~(.+?)~~/g, '<del>$1</del>')
+            .replace(/__(.+?)__/g, '<u>$1</u>')
+            .replace(/\*([^*]+)\*/g, '<em>$1</em>')
+            .replace(/_([^_]+)_/g, '<em>$1</em>')
+            .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:var(--red);text-decoration:underline;">$1</a>');
 
-        // Support explicit underline <u> tags
-        escaped = escaped.replace(/&lt;u&gt;(.*?)&lt;\/u&gt;/gi, '<u>$1</u>');
+        const lines = String(text).replace(/\r/g, '').split('\n');
+        const output = [];
+        let paragraph = [];
+        let listType = '';
 
-        // Headings: ## and #
-        escaped = escaped.replace(/^##\s+(.*$)/gim, '<h2 style="font-family:var(--font-brand); font-size:20px; margin:10px 0 6px; color:var(--red); font-weight:bold;">$1</h2>');
-        escaped = escaped.replace(/^#\s+(.*$)/gim, '<h1 style="font-family:var(--font-brand); font-size:24px; margin:12px 0 8px; color:var(--fg); font-weight:bold;">$1</h1>');
+        const flushParagraph = () => {
+            if (!paragraph.length) return;
+            output.push('<p style="margin:7px 0;">' + paragraph.map(inline).join('<br>') + '</p>');
+            paragraph = [];
+        };
+        const closeList = () => {
+            if (!listType) return;
+            output.push('</' + listType + '>');
+            listType = '';
+        };
 
-        // Bold: **text**
-        escaped = escaped.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        for (const line of lines) {
+            const heading = line.match(/^(#{1,3})\s+(.+)$/);
+            const unordered = line.match(/^\s*[-*]\s+(.+)$/);
+            const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
+            const quote = line.match(/^\s*>\s?(.+)$/);
 
-        // Underline: __text__
-        escaped = escaped.replace(/__(.+?)__/g, '<u>$1</u>');
-
-        // Italics: *text* or _text_
-        escaped = escaped.replace(/\*([^\*]+?)\*/g, '<em>$1</em>');
-        escaped = escaped.replace(/\b_([^_]+?)_\b/g, '<em>$1</em>');
-
-        // Markdown Links: [text](https://url)
-        escaped = escaped.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="color:var(--red); text-decoration:underline;">$1</a>');
-
-        // Line breaks
-        escaped = escaped.replace(/\n/g, '<br>');
-
-        return escaped;
+            if (!line.trim()) {
+                flushParagraph();
+                closeList();
+                continue;
+            }
+            if (heading) {
+                flushParagraph();
+                closeList();
+                const level = heading[1].length;
+                const sizes = { 1: 24, 2: 20, 3: 17 };
+                output.push('<h' + level + ' style="font-family:var(--font-brand);font-size:' + sizes[level] + 'px;margin:12px 0 7px;color:var(--fg);">' + inline(heading[2]) + '</h' + level + '>');
+                continue;
+            }
+            if (unordered || ordered) {
+                flushParagraph();
+                const nextType = unordered ? 'ul' : 'ol';
+                if (listType !== nextType) {
+                    closeList();
+                    listType = nextType;
+                    output.push('<' + listType + ' style="padding-left:22px;margin:8px 0;">');
+                }
+                output.push('<li>' + inline((unordered || ordered)[1]) + '</li>');
+                continue;
+            }
+            if (quote) {
+                flushParagraph();
+                closeList();
+                output.push('<blockquote style="margin:9px 0;padding:7px 12px;border-left:3px solid var(--red);color:var(--fg2);">' + inline(quote[1]) + '</blockquote>');
+                continue;
+            }
+            closeList();
+            paragraph.push(line);
+        }
+        flushParagraph();
+        closeList();
+        return output.join('');
     }
 };
 
 window.addEventListener('DOMContentLoaded', () => {
     Admin.loadUsers();
     document.getElementById('support-admin-reply-form')?.addEventListener('submit', event => Admin.sendSupportReply(event));
+    window.addEventListener('bsms:legal-accepted', () => {
+        Admin.loadUsers();
+        if (document.getElementById('updates-panel')?.classList.contains('active')) Admin.loadUpdates();
+    });
 });

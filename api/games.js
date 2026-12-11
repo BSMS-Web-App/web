@@ -8,7 +8,7 @@ import { db } from './db.js';
 import { handleApiCors } from '../lib/api-cors.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
 
-async function getUserBySession(sessionId, uidHint) {
+export async function getUserBySession(sessionId, uidHint) {
     if (!db || !sessionId) return null;
 
     try {
@@ -93,7 +93,7 @@ export default async function handler(req, res) {
     if (account.account_status === 'banned') {
         return res.status(403).json({ error: 'Account banned.', account_status: 'banned' });
     }
-    if (legalAcceptanceRequired(account)) {
+    if (await legalAcceptanceRequired(account)) {
         return res.status(428).json({ error: 'Legal policy acceptance is required.', code: 'LEGAL_ACCEPTANCE_REQUIRED' });
     }
 
