@@ -312,6 +312,18 @@ const PollingManager = {
             }
 
             State.usersCache = { ...(State.usersCache || {}), ...(data.users || {}) };
+            if (data.presence && typeof data.presence === 'object') {
+                for (const [presenceUid, presence] of Object.entries(data.presence)) {
+                    if (!presence || typeof presence !== 'object') continue;
+                    State.usersCache[presenceUid] = {
+                        ...(State.usersCache[presenceUid] || {}),
+                        status: presence.status === 'online' ? 'online' : 'offline',
+                        lastSeen: Number(presence.lastSeen) || 0,
+                        place: typeof presence.place === 'string' ? presence.place : '',
+                        gameName: typeof presence.gameName === 'string' ? presence.gameName : ''
+                    };
+                }
+            }
             State.accountsCache = { ...(State.accountsCache || {}), ...(data.accounts || {}) };
             State.channels = incomingChannels;
             if (Array.isArray(data.hiddenDms)) State.hiddenDms = data.hiddenDms;
@@ -1365,12 +1377,16 @@ const ChatManager = {
                     const nColor = Utils.nameColor(otherUid);
                     const colorStyle = nColor ? `style="color:${Utils.escapeHTML(nColor)}; font-weight:bold;"` : '';
                     nEl.innerHTML = `<span ${colorStyle}>${Utils.escapeHTML(otherAcc.displayName || otherUid)}</span> ${Utils.getBadgesHTML(otherUid)}`;
-                    const isOnline = State.usersCache[otherUid]?.status === 'online' && (Date.now() - (State.usersCache[otherUid]?.lastSeen || 0) < 25000);
+                    const presence = State.usersCache[otherUid];
+                    const presenceInfo = window.BSMSPresence ? BSMSPresence.describe(presence) : null;
+                    const isOnline = presenceInfo
+                        ? presenceInfo.online
+                        : (presence?.status === 'online' && (Date.now() - (presence?.lastSeen || 0) < 25000));
                     if (isOnline) {
-                        sEl.innerText = "Online";
+                        sEl.innerText = presenceInfo && presenceInfo.text ? presenceInfo.text : "Online";
                         sEl.style.color = "#22c55e";
                     } else {
-                        sEl.innerText = Utils.formatLastSeen(State.usersCache[otherUid]?.lastSeen);
+                        sEl.innerText = Utils.formatLastSeen(presence?.lastSeen);
                         sEl.style.color = "var(--fg2)";
                     }
                 }
@@ -2092,7 +2108,7 @@ const AuthManager = {
             }
 
             document.addEventListener("visibilitychange", () => {
-                if (document.visibilityState === 'visible') ApiClient.call('status', { status: 'online' }).catch(() => {});
+                if (document.visibilityState === 'visible') ApiClient.call('status', { status: 'online', place: 'chat' }).catch(() => {});
                 else ApiClient.call('status', { status: 'offline' }).catch(() => {});
             });
 
@@ -2100,7 +2116,7 @@ const AuthManager = {
             // permits calls when the target's online heartbeat is recent.
             window.setInterval(() => {
                 if (document.visibilityState === 'visible') {
-                    ApiClient.call('status', { status: 'online' }).catch(() => {});
+                    ApiClient.call('status', { status: 'online', place: 'chat' }).catch(() => {});
                 }
             }, 10000);
 

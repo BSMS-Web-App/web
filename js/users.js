@@ -31,8 +31,11 @@ const DirectoryApp = {
     currentUserObj: null,
     usersLoaded: false,
     pendingProfile: null,
+    profileUser: null,
+    gameThumbs: {},
 
     init: async function() {
+        this.loadGameThumbs();
         this.renderCurrentSession();
         window.addEventListener('hashchange', () => this.handleHashRoute());
         window.addEventListener('popstate', () => this.handleHashRoute());
@@ -199,6 +202,7 @@ const DirectoryApp = {
                     ${badgesHtml}
                 </div>
                 <div class="u-username">@${this.escapeHTML(u.username)}</div>
+                ${this.presenceHTML(u)}
             </div>
         </div>
         `;
@@ -229,6 +233,103 @@ const DirectoryApp = {
         }
 
         grid.innerHTML = list.map(u => this.renderUserCard(u)).join('');
+    },
+
+    getPresenceInfo: function(u) {
+        if (window.BSMSPresence && BSMSPresence.describe) return BSMSPresence.describe(u && u.presence);
+        return { online: false, text: 'Offline' };
+    },
+
+    presenceHTML: function(u) {
+        const info = this.getPresenceInfo(u);
+        return `<div class="u-presence${info.online ? ' online' : ''}">${this.escapeHTML(info.text)}</div>`;
+    },
+
+    // Game art comes from the public 55GMS catalog, not from the account record.
+    loadGameThumbs: function() {
+        fetch('/data/55gms-games.json', { cache: 'force-cache' })
+            .then(response => response.ok ? response.json() : [])
+            .then(games => {
+                if (!Array.isArray(games)) return;
+                games.forEach(game => {
+                    if (!game || !game.id || !game.image) return;
+                    this.gameThumbs[String(game.id)] = this.cdnImage(game.image);
+                });
+                if (this.profileUser && document.getElementById('profileView')?.classList.contains('show')) {
+                    this.renderGameStats(this.profileUser);
+                }
+            })
+            .catch(error => console.warn('[BSMS Web :: Directory] Could not load game thumbnails', error));
+    },
+
+    cdnImage: function(value) {
+        return String(value || '').replace(/^https:\/\/raw\.githubusercontent\.com\/55gms\/(55GMS|assets)\/([^/]+)\/(.+)$/i, 'https://cdn.jsdelivr.net/gh/55gms/$1@$2/$3');
+    },
+
+    formatPlaytime: function(ms) {
+        const minutes = Math.floor((Number(ms) || 0) / 60000);
+        if (minutes < 1) return '0m';
+        const hours = Math.floor(minutes / 60);
+        const rest = minutes % 60;
+        if (!hours) return rest + 'm';
+        return hours + 'h' + (rest ? ' ' + rest + 'm' : '');
+    },
+
+    relativeDay: function(timestamp) {
+        const value = Number(timestamp) || 0;
+        if (!value) return 'Never';
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const then = new Date(value);
+        then.setHours(0, 0, 0, 0);
+        const days = Math.round((today - then) / 86400000);
+        if (days <= 0) return 'Today';
+        if (days === 1) return 'Yesterday';
+        if (days < 7) return days + ' days ago';
+        const date = new Date(value);
+        return date.toLocaleDateString(undefined, {
+            month: 'short',
+            day: 'numeric',
+            year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'
+        });
+    },
+
+    renderGameStats: function(u) {
+        const stats = (u && u.gameStats) || {};
+        const games = Array.isArray(stats.games) ? stats.games : [];
+        document.getElementById('pvCountGames').innerText = stats.gameCount || 0;
+
+        const c = document.getElementById('pvGamesPane');
+        if (!c) return;
+        if (!games.length) {
+            c.innerHTML = '<div class="pv-games-empty">This user has not played any games yet.</div>';
+            return;
+        }
+
+        const rows = games.map(game => {
+            const thumb = this.gameThumbs[String(game.id)] || '';
+            const initial = this.escapeHTML(((game.name || game.id || '?').charAt(0)).toUpperCase());
+            const art = thumb
+                ? `<img src="${this.escapeHTML(thumb)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+                : initial;
+            return `
+            <div class="pv-game-row">
+                <span class="pv-game-thumb">${art}</span>
+                <div class="pv-game-info">
+                    <div class="pv-game-name">${this.escapeHTML(game.name || game.id)}</div>
+                    <div class="pv-game-meta">${this.formatPlaytime(game.total)} played</div>
+                </div>
+                <div class="pv-game-meta">${game.plays || 0} play${game.plays === 1 ? '' : 's'}<br>${this.relativeDay(game.last)}</div>
+            </div>`;
+        }).join('');
+
+        c.innerHTML = `
+            <div class="pv-games-summary">
+                <div class="pv-games-stat"><strong>${this.formatPlaytime(stats.total)}</strong><span>Total play time</span></div>
+                <div class="pv-games-stat"><strong>${stats.gameCount || games.length}</strong><span>Games played</span></div>
+                <div class="pv-games-stat"><strong>${this.relativeDay(stats.lastPlayed)}</strong><span>Last played</span></div>
+            </div>
+            ${rows}`;
     },
 
     renderMarkdown: function(str) {
@@ -311,6 +412,15 @@ const DirectoryApp = {
         document.getElementById('pvCountFollowing').innerText = u.followingCount || 0;
         document.getElementById('pvBioText').innerHTML = u.bio ? this.renderMarkdown(u.bio) : '<span style="color:var(--fg2); font-style:italic;">This user hasn\'t written a biography yet.</span>';
 
+        const presenceInfo = this.getPresenceInfo(u);
+        const presenceEl = document.getElementById('pvPresence');
+        if (presenceEl) {
+            presenceEl.className = 'pv-presence' + (presenceInfo.online ? ' online' : '');
+            presenceEl.textContent = presenceInfo.text;
+        }
+        this.profileUser = u;
+        this.renderGameStats(u);
+
         document.getElementById('btnShareProfile').onclick = () => {
             const url = window.location.origin + '/users/#/' + encodeURIComponent(u.username);
             if (navigator.share) {
@@ -358,6 +468,7 @@ const DirectoryApp = {
 
     closeProfile: function(updateHistory = true) {
         this.pendingProfile = null;
+        this.profileUser = null;
         document.getElementById('profileView').classList.remove('show');
         document.getElementById('appShell').style.display = 'flex';
         document.getElementById('controls-btn').style.display = 'flex';

@@ -10,6 +10,11 @@ import crypto from 'crypto';
 import { moderateContent } from './moderation.js';
 import { legalAcceptanceRequired } from './legal-policy.js';
 
+const PRESENCE_PLACES = new Set([
+    'chat', 'home', 'directory', 'countdown', 'events',
+    'games', 'game', 'account', 'support', 'site'
+]);
+
 const MEDIA_UPLOAD_TYPES = new Set([
     'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif', 'image/heic',
     'audio/webm', 'audio/mpeg', 'audio/mp4', 'audio/ogg',
@@ -23,8 +28,8 @@ const MEDIA_UPLOAD_TYPES = new Set([
     'application/octet-stream'
 ]);
 
-async function rejectFlaggedContent(res, value, label = 'Content') {
-    const result = await moderateContent(value);
+async function rejectFlaggedContent(res, value, label = 'Content', moderationOptions) {
+    const result = await moderateContent(value, moderationOptions);
     if (!result.flagged) return null;
     return res.status(400).json({
         error: `${label} was blocked by moderation: ${result.reason}`,
@@ -87,11 +92,15 @@ export default async function handler(req, res) {
                 // Presence is updated only by the explicit status heartbeat. Do not
                 // mark hidden tabs online just because background chat polling runs.
                 const chatData = await requestMacApi('GET', '/v1/chat/sync?uid=' + encodeURIComponent(uid));
+                // Read the presence records directly so the place and game fields
+                // always reach the client, even when the chat service omits them.
+                const presenceSnap = await db.ref('/chat/users').once('value').catch(() => null);
 
                 const hiddenDms = account.hidden_dms ? Object.keys(account.hidden_dms) : [];
                 return res.status(200).json({
                     myUid: uid,
                     users: chatData.users || {},
+                    presence: presenceSnap ? (presenceSnap.val() || {}) : {},
                     accounts: chatData.accounts || {},
                     channels: chatData.channels || {},
                     hiddenDms
@@ -142,6 +151,10 @@ export default async function handler(req, res) {
                 const channel = chSnap.val();
                 if (!channel || !channel.members || !channel.members[uid]) return res.status(403).json({ error: "Not a member." });
 
+                // Direct messages are private, so the profanity filter does not run there.
+                // The OpenAI safety check still runs, and group chats keep the profanity filter.
+                const channelModerationOptions = type === 'dms' ? { skipProfanity: true } : undefined;
+
                 const mediaContent = content && typeof content === 'object' && !Array.isArray(content) &&
                     content.type === 'media' && /^[a-f0-9]{64}$/.test(content.mediaId || '') &&
                     MEDIA_UPLOAD_TYPES.has(String(content.mimeType || '').toLowerCase());
@@ -159,20 +172,20 @@ export default async function handler(req, res) {
                 if (contentType === 'text') {
                     const validTextRegex = /^[\x20-\x7E\p{Emoji}\s]*$/u;
                     if (!validTextRegex.test(content)) return res.status(400).json({ error: 'Invalid characters or formatting detected.' });
-                    const messageModerationResponse = await rejectFlaggedContent(res, content, 'Message');
+                    const messageModerationResponse = await rejectFlaggedContent(res, content, 'Message', channelModerationOptions);
                     if (messageModerationResponse) return messageModerationResponse;
                 } else if (contentType === 'poll') {
-                    const pollQuestionModerationResponse = await rejectFlaggedContent(res, content.pollQuestion, 'Poll question');
+                    const pollQuestionModerationResponse = await rejectFlaggedContent(res, content.pollQuestion, 'Poll question', channelModerationOptions);
                     if (pollQuestionModerationResponse) return pollQuestionModerationResponse;
                     if (content.pollOptions && typeof content.pollOptions === 'object') {
                         for (const option of Object.values(content.pollOptions)) {
-                            const pollOptionModerationResponse = await rejectFlaggedContent(res, option, 'Poll option');
+                            const pollOptionModerationResponse = await rejectFlaggedContent(res, option, 'Poll option', channelModerationOptions);
                             if (pollOptionModerationResponse) return pollOptionModerationResponse;
                         }
                     }
                 } else if (contentType === 'invite') {
                     if (typeof content === 'object' && content.groupName) {
-                        const inviteNameModerationResponse = await rejectFlaggedContent(res, content.groupName, 'Group name');
+                        const inviteNameModerationResponse = await rejectFlaggedContent(res, content.groupName, 'Group name', channelModerationOptions);
                         if (inviteNameModerationResponse) return inviteNameModerationResponse;
                     }
                 }
@@ -245,7 +258,7 @@ export default async function handler(req, res) {
                 } else if (msgAction === 'pin' && isMod) {
                     await msgRef.update({ 'status/pinned': !(msg.status?.pinned || false) });
                 } else if (msgAction === 'edit' && isMine && msg.contentType === 'text') {
-                    const editedMessageModerationResponse = await rejectFlaggedContent(res, content, 'Edited message');
+                    const editedMessageModerationResponse = await rejectFlaggedContent(res, content, 'Edited message', type === 'dms' ? { skipProfanity: true } : undefined);
                     if (editedMessageModerationResponse) return editedMessageModerationResponse;
                     await msgRef.update({ content: content, 'status/edited': true });
                 } else if (msgAction === 'react' && emoji) {
@@ -272,8 +285,32 @@ export default async function handler(req, res) {
             case 'status': {
                 const { status } = payload;
                 if (status === 'online' || status === 'offline') {
-                    await db.ref(`/chat/users/${uid}/status`).set(status);
-                    await db.ref(`/chat/users/${uid}/lastSeen`).set(admin.database.ServerValue.TIMESTAMP);
+                    const update = {
+                        status,
+                        lastSeen: admin.database.ServerValue.TIMESTAMP
+                    };
+
+                    if (status === 'offline') {
+                        // Keep no place or game behind after a person leaves.
+                        update.place = null;
+                        update.gameId = null;
+                        update.gameName = null;
+                    } else {
+                        const place = String(payload.place || '');
+                        if (PRESENCE_PLACES.has(place)) update.place = place;
+
+                        if (place === 'game') {
+                            const gameId = String(payload.gameId || '');
+                            const gameName = String(payload.gameName || '').trim().slice(0, 120);
+                            update.gameId = /^[a-zA-Z0-9_-]{1,100}$/.test(gameId) ? gameId : null;
+                            update.gameName = gameName || null;
+                        } else {
+                            update.gameId = null;
+                            update.gameName = null;
+                        }
+                    }
+
+                    await db.ref(`/chat/users/${uid}`).update(update);
                 }
                 return res.status(200).json({ success: true });
             }
