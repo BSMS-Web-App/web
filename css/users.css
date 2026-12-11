@@ -151,6 +151,10 @@ a { color: var(--accent); text-decoration: none; }
 .u-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
 .u-name { font-size: 1.3rem; color: var(--fg); font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
 .u-username { font-size: 1rem; color: var(--fg2); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.u-presence { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 0.95rem; color: var(--fg2); }
+.u-presence::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--fg2); flex-shrink: 0; }
+.u-presence.online { color: #22c55e; }
+.u-presence.online::before { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.6); }
 .user-card.wide .u-name { font-size: 1.8rem; }
 .user-card.wide .u-username { font-size: 1.1rem; }
 
@@ -212,6 +216,35 @@ a { color: var(--accent); text-decoration: none; }
 .pv-name-row { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
 .pv-name { font-size: 2.2rem; font-weight: bold; line-height: 1.1; }
 .pv-username { font-size: 1.2rem; color: var(--fg2); font-family: var(--font-mono); margin-bottom: 12px; }
+.pv-presence { display: flex; align-items: center; gap: 6px; font-size: 1rem; color: var(--fg2); margin-top: -6px; }
+.pv-presence::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--fg2); flex-shrink: 0; }
+.pv-presence.online { color: #22c55e; }
+.pv-presence.online::before { background: #22c55e; box-shadow: 0 0 6px rgba(34, 197, 94, 0.6); }
+
+/* Game stats tab */
+.pv-games-summary { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+.pv-games-stat {
+    flex: 1; min-width: 110px; background: var(--section-bg); border: 1px solid var(--section-border);
+    border-radius: 12px; padding: 12px; text-align: center;
+}
+.pv-games-stat strong { display: block; font-size: 1.25rem; color: var(--fg); }
+.pv-games-stat span { font-size: 0.85rem; color: var(--fg2); }
+.pv-game-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px; background: var(--section-bg); border: 1px solid var(--section-border);
+    border-radius: 12px; margin-bottom: 10px;
+}
+.pv-game-thumb {
+    width: 64px; height: 64px; flex: 0 0 64px; border-radius: 9px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; background: var(--input-bg);
+    color: var(--fg2); font-weight: bold; font-size: 1.1rem;
+}
+.pv-game-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pv-game-info { flex: 1; min-width: 0; }
+.pv-game-info .pv-game-meta { text-align: left; }
+.pv-game-name { font-size: 1.1rem; color: var(--fg); font-weight: bold; overflow: hidden; text-overflow: ellipsis; }
+.pv-game-meta { font-size: 0.9rem; color: var(--fg2); white-space: nowrap; text-align: right; }
+.pv-games-empty { text-align: center; padding: 30px; color: var(--fg2); }
 
 .pv-actions { display: flex; gap: 12px; width: 100%; max-width: 400px; margin: 12px 0; }
 

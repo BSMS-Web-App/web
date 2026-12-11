@@ -22,6 +22,46 @@ async function rejectFlaggedContent(res, value, label) {
 }
 
 
+const GAME_STATS_TOP = 5;
+
+// Builds the public play time summary shown on a profile: total time, the most
+// played games and the last time a game was launched.
+function summarizeGameStats(state) {
+    const devices = state && typeof state === 'object' && state.devices && typeof state.devices === 'object' ? state.devices : {};
+    const totals = {};
+
+    for (const device of Object.values(devices)) {
+        if (!device || typeof device !== 'object') continue;
+        for (const [id, game] of Object.entries(device.games && typeof device.games === 'object' ? device.games : {})) {
+            if (!game || typeof game !== 'object') continue;
+            const entry = totals[id] || { id, name: id, total: 0, plays: 0, last: 0 };
+            entry.name = String(game.name || entry.name || id).slice(0, 120);
+            entry.total += Math.max(0, Number(game.total) || 0);
+            entry.plays += Math.max(0, Number(game.plays) || 0);
+            entry.last = Math.max(entry.last, Number(game.last) || 0);
+            totals[id] = entry;
+        }
+    }
+
+    const all = Object.values(totals);
+    const total = all.reduce((sum, game) => sum + game.total, 0);
+    const lastPlayed = all.reduce((last, game) => Math.max(last, game.last), 0);
+    all.sort((a, b) => b.total - a.total || b.last - a.last);
+
+    return {
+        total: Math.round(total),
+        lastPlayed: Math.round(lastPlayed),
+        gameCount: all.length,
+        games: all.slice(0, GAME_STATS_TOP).map(game => ({
+            id: game.id,
+            name: game.name,
+            total: Math.round(game.total),
+            plays: Math.round(game.plays),
+            last: Math.round(game.last)
+        }))
+    };
+}
+
 // Session validator: resolve indexed sessions directly, with a one-time legacy migration.
 async function getUserBySession(sessionId) {
     if (!sessionId || !db) return null;
@@ -475,6 +515,11 @@ export default async function handler(req, res) {
                     if (currentUser) myUid = currentUser.uid;
                 }
 
+                // Presence records sit with the chat data. A failed read must not
+                // break the user directory, so an empty map is used as fallback.
+                const presenceSnap = await db.ref('/chat/users').once('value').catch(() => null);
+                const presenceAll = presenceSnap ? (presenceSnap.val() || {}) : {};
+
                 // Identify all banned and deleted accounts
                 const bannedOrDeletedUids = new Set();
                 for (const [id, acc] of Object.entries(accounts)) {
@@ -514,6 +559,7 @@ export default async function handler(req, res) {
                         const followers = rawFollowers.filter(u => !bannedOrDeletedUids.has(u));
                         const following = rawFollowing.filter(u => !bannedOrDeletedUids.has(u));
                         const isFollowing = myUid ? followers.includes(myUid) : false;
+                        const presence = presenceAll[id] && typeof presenceAll[id] === 'object' ? presenceAll[id] : {};
 
                         list.push({
                             uid: id,
@@ -532,7 +578,14 @@ export default async function handler(req, res) {
                             followingList: following,
                             isFollowing,
                             hiddenFromDirectory: acc.showInUsersList === false,
-                            createdAt: acc.createdAt || null
+                            createdAt: acc.createdAt || null,
+                            presence: {
+                                status: presence.status === 'online' ? 'online' : 'offline',
+                                place: typeof presence.place === 'string' ? presence.place : '',
+                                gameName: typeof presence.gameName === 'string' ? presence.gameName : '',
+                                lastSeen: Number(presence.lastSeen) || 0
+                            },
+                            gameStats: summarizeGameStats(acc.game_stats)
                         });
                     }
                 }

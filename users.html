@@ -104,6 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-only
         <div class="pv-avatar" id="pvAvatar"></div>
         <div class="pv-name-row" id="pvNameRow"></div>
         <div class="pv-username" id="pvUsername"></div>
+        <div class="pv-presence" id="pvPresence"></div>
         
         <div class="pv-actions" id="pvActions">
             <button class="btn sec" id="pvFollowBtn" style="flex:1;">Follow</button>
@@ -114,6 +115,7 @@ SPDX-License-Identifier: AGPL-3.0-only
             <button class="pv-tab active" onclick="DirectoryApp.switchTab('bio', this)">Bio</button>
             <button class="pv-tab" onclick="DirectoryApp.switchTab('followers', this)"><span id="pvCountFollowers">0</span> Followers</button>
             <button class="pv-tab" onclick="DirectoryApp.switchTab('following', this)"><span id="pvCountFollowing">0</span> Following</button>
+            <button class="pv-tab" onclick="DirectoryApp.switchTab('games', this)"><span id="pvCountGames">0</span> Games</button>
         </div>
 
         <div class="pv-tab-content">
@@ -125,6 +127,9 @@ SPDX-License-Identifier: AGPL-3.0-only
             </div>
             <div id="pane-following" class="pv-pane">
                 <div id="pvFollowingList"></div>
+            </div>
+            <div id="pane-games" class="pv-pane">
+                <div id="pvGamesPane"></div>
             </div>
         </div>
     </div>
@@ -193,6 +198,7 @@ SPDX-License-Identifier: AGPL-3.0-only
     <span id="toastText">Notification</span>
 </div>
 
+<script src="/js/presence.js"></script>
 <script src="/js/users.js"></script>
 </body>
 </html>

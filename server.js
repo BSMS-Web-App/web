@@ -369,6 +369,7 @@ app.get('/terms.html', (req, res) => res.sendFile(path.join(__dirname, 'terms.ht
 // server code, API handlers, configuration, and deployment metadata and must not be static.
 app.use('/admin', express.static(path.join(__dirname, 'admin'), { dotfiles: 'deny', index: false }));
 app.use('/css', express.static(path.join(__dirname, 'css'), { dotfiles: 'deny', index: false }));
+app.use('/data', express.static(path.join(__dirname, 'data'), { dotfiles: 'deny', index: false }));
 app.use('/img', express.static(path.join(__dirname, 'img'), { dotfiles: 'deny', index: false }));
 app.use('/js', express.static(path.join(__dirname, 'js'), { dotfiles: 'deny', index: false }));
 
