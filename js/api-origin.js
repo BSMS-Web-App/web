@@ -13,12 +13,15 @@
     const API_ORIGIN = 'https://dev-api.bsms-web.com';
     const MEDIA_ORIGIN = 'https://media.bsms-web.com';
     const API_PATH = /^\/(?:api(?:\/|$)|games\/saves(?:\/|$)|raw(?:\/|$))/;
-    // Favorites, reports, updates, legal policies, admin actions and support
-    // submissions must come from the deployment that serves the page. The shared
-    // API host is not redeployed with every branch, so routing these endpoints
-    // there leaves them talking to older code that does not have the new routes
-    // and actions.
-    const DEPLOYMENT_API_PATH = /^\/api\/(?:updates|policies|reports|admin|games\/favorites)(?:\/|$)/;
+    // Favorites, game stats, reports, updates, legal policies, admin actions and
+    // support submissions must come from the deployment that serves the page.
+    // The shared API host is not redeployed with every branch, so routing these
+    // endpoints there leaves them talking to older code that does not have the
+    // new routes and actions.
+    const DEPLOYMENT_API_PATH = /^\/api\/(?:updates|policies|reports|admin|games\/favorites|games\/stats)(?:\/|$)/;
+    // The user directory includes profile game stats, a field the shared API host
+    // does not return yet, so this one auth action also stays on the deployment.
+    const DEPLOYMENT_AUTH_ACTIONS = new Set(['getPublicUsers']);
     const originalFetch = window.fetch.bind(window);
 
     window.BSMS_API_ORIGIN = API_ORIGIN;
@@ -36,7 +39,8 @@
             return originalFetch(input, init);
         }
 
-        if (DEPLOYMENT_API_PATH.test(requestUrl.pathname)) {
+        if (DEPLOYMENT_API_PATH.test(requestUrl.pathname) ||
+            (requestUrl.pathname === '/api/auth' && DEPLOYMENT_AUTH_ACTIONS.has(requestUrl.searchParams.get('action') || ''))) {
             return originalFetch(input, init);
         }
 
