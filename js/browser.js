@@ -844,6 +844,9 @@
   });
 
   window.addEventListener('message', event => {
+    // The page frame is sandboxed with allow-same-origin, so its messages come
+    // from the proxy origin, not from an opaque origin.
+    if (event.origin !== new URL(proxy).origin) return;
     const tab = tabs.find(item => item.frame && item.frame.contentWindow === event.source);
     if (!tab || !event.data || typeof event.data !== 'object') return;
     const data = event.data;
