@@ -1355,6 +1355,28 @@ mountBrowserFallback(app);
 // machine or the local network through it.
 wisp.options.allow_loopback_ips = false;
 wisp.options.allow_private_ips = false;
+// Ad and tracking networks are not page content. Dropping them means fewer
+// files over a slow link and less tracking. Sites keep working: these hosts
+// serve ads and measurement only. Override with BSMS_BROWSER_BLOCK (comma
+// separated hostnames) or disable with "none".
+const BLOCK_DEFAULT = [
+  'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+  'amazon-adsystem.com', 'scorecardresearch.com', 'taboola.com', 'outbrain.com',
+  'criteo.com', 'adnxs.com', 'quantserve.com', 'rubiconproject.com',
+  'pubmatic.com', 'casalemedia.com', '2mdn.net', 'adform.net', 'adsrvr.org'
+];
+const blockSetting = process.env.BSMS_BROWSER_BLOCK;
+const blockList = blockSetting === undefined
+  ? BLOCK_DEFAULT
+  : String(blockSetting).toLowerCase() === 'none'
+    ? []
+    : String(blockSetting).split(',').map(value => value.trim()).filter(Boolean);
+if (blockList.length) {
+  wisp.options.hostname_blacklist = blockList.map(host => {
+    const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|\\.)' + escaped + '$', 'i');
+  });
+}
 
 // Only BSMS Web pages may open a Wisp connection. A WebSocket request carries
 // no CORS check, so without this every website could send its traffic through

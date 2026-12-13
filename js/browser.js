@@ -264,7 +264,17 @@
   /* Page loading indicator                                            */
   /* ---------------------------------------------------------------- */
 
+  // If the site sends nothing more for a moment, the page is as ready as it
+  // will get, so the bar finishes. This keeps the bar honest when a site never
+  // reports a clean end, for example one that keeps loading ads.
+  function armIdle(tab, waitMs) {
+    clearTimeout(tab.idleTimer);
+    tab.idleTimer = setTimeout(() => { tab.idleTimer = null; finishLoading(tab); }, waitMs || 4000);
+  }
+
   function paintLoader(tab) {
+    // The width is a hint, not a byte count. A site does not tell us how much
+    // of it is left, so no number is shown next to the bar.
     if (tab.loaderBar) tab.loaderBar.style.width = tab.progress.toFixed(1) + '%';
   }
 
@@ -273,12 +283,15 @@
     clearTimeout(tab.safetyTimer);
     clearTimeout(tab.fadeTimer);
     tab.creepTimer = null;
+    clearTimeout(tab.idleTimer);
+    tab.idleTimer = null;
     tab.safetyTimer = null;
     tab.fadeTimer = null;
   }
 
-  function startLoading(tab) {
+  function startLoading(tab, soft) {
     if (!tab.loader) return;
+    if (tab.loading) { if (soft) armIdle(tab); return; }
     clearLoadingTimers(tab);
     tab.loading = true;
     tab.progress = 8;
@@ -292,6 +305,9 @@
       paintLoader(tab);
     }, 220);
     tab.safetyTimer = setTimeout(() => finishLoading(tab), LOADING_SAFETY_MS);
+    // Even a site that never reports a clean end stops the bar: the bar is a
+    // hint, so it must not hang. A move the site made by itself finishes sooner.
+    armIdle(tab, soft ? 1500 : 4000);
   }
 
   function finishLoading(tab) {
@@ -951,10 +967,15 @@
     if (data.nonce && data.nonce !== tab.nonce) return;
     if (data.type === 'bsms-browser-progress') {
       if (data.state === 'start') startLoading(tab);
+      // A move the site made by itself only matters when nothing is loading
+      // yet: a real load owns the bar until it ends.
+      else if (data.state === 'navigate' && !tab.loading) startLoading(tab, true);
       else if (data.state === 'done') finishLoading(tab);
       return;
     }
     if (data.type !== 'bsms-browser-location' || typeof data.url !== 'string') return;
+    // A site that moves to another page inside itself, such as YouTube opening
+    // /shorts, starts the loading bar again.
     updateTabLocation(tab, data.url, data.mode);
   });
 

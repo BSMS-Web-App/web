@@ -44,7 +44,10 @@
 
   function tellParent(message) {
     const body = { ...message, nonce };
-    try { window.top.postMessage(body, '*'); } catch {}
+    const top = window.top;
+    if (top && top !== window.parent) {
+      try { top.postMessage(body, '*'); } catch {}
+    }
     try { window.parent.postMessage(body, '*'); } catch {}
   }
 
@@ -58,6 +61,17 @@
 
   let controller = null;
   let frame = null;
+  let visited = false;
+  let lastUrl = '';
+
+  function noteNavigation(url) {
+    // The first address comes with the first load. Later addresses mean the
+    // site moved inside itself, for example youtube.com to /shorts, so the
+    // Browser page shows its loading bar again. The Browser page decides when
+    // to end it: this frame has no load event to wait for.
+    if (!visited) { visited = true; return; }
+    tellParent({ type: 'bsms-browser-progress', state: 'navigate' });
+  }
 
   function mount(url) {
     if (!controller) return;
@@ -68,12 +82,20 @@
       if (frameRuntime.UrlWatcherPlugin) {
         plugins.push(new frameRuntime.UrlWatcherPlugin(url => {
           if (!url) return;
+          // The watcher can report the same address more than once. Only a real
+          // move counts.
+          if (url === lastUrl) return;
+          lastUrl = url;
+          noteNavigation(url);
           input.value = url;
           // The Browser page can be one or two frames up, so tell the top of
           // this window as well as the parent.
           tellParent({ type: 'bsms-browser-location', url, mode: 'replace' });
         }));
       }
+      // Keep files the site already sent, so a second visit costs almost
+      // nothing over the connection.
+      if (frameRuntime.AssetCachePlugin) plugins.push(new frameRuntime.AssetCachePlugin());
       frame = controller.createFrame(undefined, { plugins });
       frame.element.addEventListener('load', () => {
         tellParent({ type: 'bsms-browser-progress', state: 'done' });
