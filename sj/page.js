@@ -1,0 +1,102 @@
+// Page-side wiring for the Scramjet frames.
+// Controller and frame code come from 55GMS (github.com/55gms/55GMS, AGPL-3.0).
+(() => {
+  'use strict';
+
+  const status = document.getElementById('status');
+  const form = document.getElementById('addressForm');
+  const input = document.getElementById('address');
+  const container = document.getElementById('frameContainer');
+
+  // Inside the Browser's tab frame this page is only a host for the frame.
+  // Hide its own address bar and status line, so the Browser's controls are the
+  // only ones on screen.
+  const embedded = (() => {
+    try { return window.top !== window.self; } catch { return true; }
+  })();
+  if (embedded) {
+    form.hidden = true;
+    status.hidden = true;
+    document.body.style.background = '#fff';
+  }
+
+  // The connection server. A page can name its own with ?wisp= or by setting
+  // window.BSMS_WISP before this script runs.
+  function endpoint() {
+    const given = new URLSearchParams(location.search).get('wisp') ||
+      window.BSMS_WISP || window.localStorage.getItem('bsms_browser_wisp') || '';
+    if (given) return given;
+    if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+      return 'ws://' + location.hostname + ':4901/wisp/';
+    }
+    // The connection server lives in the BSMS Web API, not on the website.
+    return 'wss://api.bsms-web.com/wisp/';
+  }
+
+  function say(text, isError) {
+    status.textContent = text;
+    status.className = isError ? 'error' : '';
+  }
+
+  function normalize(value) {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    if (/^https?:\/\//i.test(text)) return text;
+    if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(text)) return 'https://' + text;
+    return 'https://www.google.com/search?q=' + encodeURIComponent(text);
+  }
+
+  let controller = null;
+  let frame = null;
+
+  function mount(url) {
+    if (!controller) return;
+    if (!frame) {
+      // Tell the Browser page where the frame went, so its address bar and
+      // tab title follow the site.
+      const plugins = [];
+      if (frameRuntime.UrlWatcherPlugin) {
+        plugins.push(new frameRuntime.UrlWatcherPlugin(url => {
+          if (!url) return;
+          input.value = url;
+          // The Browser page can be one or two frames up, so tell the top of
+          // this window as well as the parent.
+          const message = { type: 'bsms-browser-location', url, mode: 'replace' };
+          try { window.top.postMessage(message, '*'); } catch {}
+          try { window.parent.postMessage(message, '*'); } catch {}
+        }));
+      }
+      frame = controller.createFrame(undefined, { plugins });
+      frame.element.setAttribute('allowfullscreen', '');
+      frame.element.setAttribute(
+        'allow',
+        'fullscreen; autoplay; clipboard-read; clipboard-write; encrypted-media; picture-in-picture'
+      );
+      container.appendChild(frame.element);
+    }
+    if (!embedded) say('Loading ' + url + '…');
+    frame.go(url);
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const target = normalize(input.value);
+    if (target) mount(target);
+  });
+
+  const start = normalize(new URLSearchParams(location.search).get('url') || '');
+  if (start) input.value = start;
+
+  say('Connecting…');
+  frameRuntime
+    .createController(endpoint())
+    .then(result => {
+      controller = result;
+      say('Ready.');
+      if (start) mount(start);
+    })
+    .catch(error => {
+      console.error(error);
+      say('Could not start: ' + (error && error.message ? error.message : String(error)), true);
+    });
+})();

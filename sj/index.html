@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BSMS Web Browser — Scramjet</title>
+  <style>
+    :root { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; background: #08080b; color: #fff;
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    body { display: flex; flex-direction: column; }
+    form { display: flex; gap: 8px; padding: 10px 12px; background: #101013;
+      border-bottom: 1px solid #23232a; }
+    input { flex: 1; padding: 9px 12px; border-radius: 9px; border: 1px solid #2c2c35;
+      background: #17171c; color: #fff; font-size: 14px; }
+    button { padding: 9px 16px; border-radius: 9px; border: 0; background: #BB001E;
+      color: #fff; font-weight: 600; cursor: pointer; }
+    #status { padding: 6px 14px; font-size: 13px; color: #a0a0aa; min-height: 20px; }
+    #status.error { color: #ff7183; }
+    [hidden] { display: none !important; }
+    #frameContainer { flex: 1; position: relative; background: #fff; }
+    #frameContainer iframe { position: absolute; inset: 0; width: 100%; height: 100%;
+      border: 0; }
+  </style>
+</head>
+<body>
+  <form id="addressForm">
+    <input id="address" placeholder="Enter a website address" autocomplete="off" spellcheck="false">
+    <button type="submit">Go</button>
+  </form>
+  <div id="status">Starting…</div>
+  <div id="frameContainer"></div>
+
+  <script src="/sj/vendor/vendor-core.js"></script>
+  <script src="/sj/vendor/vendor-frame.js"></script>
+  <script src="/sj/vendor/vendor-util.js"></script>
+  <script src="/sj/vendor/vendor-net.js"></script>
+  <script src="/sj/runtime.js"></script>
+  <script src="/sj/page.js"></script>
+</body>
+</html>

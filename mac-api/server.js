@@ -12,6 +12,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { mountBrowserProxy, mountBrowserFallback } from './browser-proxy.js';
+import { server as wisp } from '@mercuryworkshop/wisp-js/server';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1334,8 +1335,23 @@ rebuildMessageKeyIndex();
 // Relative file requests from Browser pages. Registered last, so every real
 // route answers first.
 mountBrowserFallback(app);
-app.listen(PORT, HOST, () => {
+
+// WebSocket connection server for the Scramjet frames in the Browser. The
+// frames talk to it on /wisp/ and it opens the real connections for them.
+// Loopback and private addresses stay closed, so a page cannot reach this
+// machine or the local network through it.
+wisp.options.allow_loopback_ips = false;
+wisp.options.allow_private_ips = false;
+const httpServer = app.listen(PORT, HOST, () => {
   console.log('[BSMS Web Mac API] Listening on http://' + HOST + ':' + PORT);
   console.log('[BSMS Web Mac API] JSON snapshot: ' + DATA_FILE);
   console.log('[BSMS Web Mac API] Write-ahead journal: ' + JOURNAL_FILE);
+  console.log('[BSMS Web Mac API] Wisp connection server on ws://' + HOST + ':' + PORT + '/wisp/');
+});
+httpServer.on('upgrade', (request, socket, head) => {
+  if (!String(request.url || '').startsWith('/wisp')) {
+    socket.destroy();
+    return;
+  }
+  wisp.routeRequest(request, socket, head);
 });

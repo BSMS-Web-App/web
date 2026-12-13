@@ -7,6 +7,10 @@
   const SESSION_URL = proxy + '/v1/browser/session';
   const TICKET_URL = proxy + '/v1/browser/ticket';
   const PAGE_URL = proxy + '/v1/browser/page';
+  // New engine: the Scramjet frames under /sj/. Add ?engine=classic to the
+  // Browser address to use the older page-by-page engine instead.
+  const USE_SCRAMJET = new URLSearchParams(window.location.search).get('engine') !== 'classic';
+  const SCRAMJET_URL = '/sj/';
   const STORAGE_URL = proxy + '/v1/browser/storage';
 
   const MAX_TABS = 12;
@@ -404,14 +408,21 @@
       return;
     }
 
-    await ensureSession();
-    const ticket = await getTicket(tab, normalized);
     const frame = frameFor(tab);
-
-    const pageUrl = new URL(PAGE_URL);
-    pageUrl.searchParams.set('url', normalized);
-    if (ticket) pageUrl.searchParams.set('t', ticket);
-    else pageUrl.searchParams.set('token', sessionToken || '');
+    let pageUrl;
+    if (USE_SCRAMJET) {
+      // The Scramjet engine loads the site on its own address inside the tab,
+      // so sites that talk to their own servers work.
+      pageUrl = new URL(SCRAMJET_URL, window.location.href);
+      pageUrl.searchParams.set('url', normalized);
+    } else {
+      await ensureSession();
+      const ticket = await getTicket(tab, normalized);
+      pageUrl = new URL(PAGE_URL);
+      pageUrl.searchParams.set('url', normalized);
+      if (ticket) pageUrl.searchParams.set('t', ticket);
+      else pageUrl.searchParams.set('token', sessionToken || '');
+    }
     if (options.bust) pageUrl.searchParams.set('r', String(Date.now()));
 
     tab.url = normalized;
@@ -907,7 +918,10 @@
 
   const appOrigin = (() => { try { return new URL(proxy).origin; } catch { return ''; } })();
   window.addEventListener('message', event => {
-    if (appOrigin && event.origin !== appOrigin) return;
+    // Messages come from a tab frame. With the Scramjet engine the frame is a
+    // page from this site, so both origins are allowed.
+    const ownOrigin = window.location.origin;
+    if (appOrigin && event.origin !== appOrigin && event.origin !== ownOrigin) return;
     // Both the Browser page and every proxied page come from the proxy origin,
     // so a message origin cannot tell them apart. Check the sending frame instead.
     // The page frame is sandboxed with allow-same-origin, so its scripts fail
