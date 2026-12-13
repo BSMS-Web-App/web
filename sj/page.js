@@ -38,6 +38,16 @@
     status.className = isError ? 'error' : '';
   }
 
+  // A per-load value from the Browser page. Messages without it are ignored
+  // there, so a framed website cannot change the address bar.
+  const nonce = new URLSearchParams(location.search).get('nonce') || '';
+
+  function tellParent(message) {
+    const body = { ...message, nonce };
+    try { window.top.postMessage(body, '*'); } catch {}
+    try { window.parent.postMessage(body, '*'); } catch {}
+  }
+
   function normalize(value) {
     const text = String(value || '').trim();
     if (!text) return '';
@@ -61,12 +71,13 @@
           input.value = url;
           // The Browser page can be one or two frames up, so tell the top of
           // this window as well as the parent.
-          const message = { type: 'bsms-browser-location', url, mode: 'replace' };
-          try { window.top.postMessage(message, '*'); } catch {}
-          try { window.parent.postMessage(message, '*'); } catch {}
+          tellParent({ type: 'bsms-browser-location', url, mode: 'replace' });
         }));
       }
       frame = controller.createFrame(undefined, { plugins });
+      frame.element.addEventListener('load', () => {
+        tellParent({ type: 'bsms-browser-progress', state: 'done' });
+      });
       frame.element.setAttribute('allowfullscreen', '');
       frame.element.setAttribute(
         'allow',
@@ -75,6 +86,7 @@
       container.appendChild(frame.element);
     }
     if (!embedded) say('Loading ' + url + '…');
+    tellParent({ type: 'bsms-browser-progress', state: 'start' });
     frame.go(url);
   }
 

@@ -139,6 +139,19 @@ app.use('/v1', (req, res, next) => {
 
 // BSMS Web Browser proxy. The Browser page signs in with its BSMS session and
 // then loads every page and asset through /v1/browser/page.
+// The Scramjet frames live on this API address, not on the website address, so
+// a framed page cannot read the website's account data in localStorage.
+const SCRAMJET_DIR = path.resolve(process.env.BSMS_BROWSER_SJ_DIR || path.join(__dirname, 'public', 'sj'));
+app.use('/sj', express.static(SCRAMJET_DIR, {
+  setHeaders(res, filePath) {
+    // The worker and its bundles must never be served stale.
+    res.setHeader('Cache-Control', filePath.includes(`${path.sep}vendor${path.sep}`)
+      ? 'public, max-age=86400'
+      : 'no-cache');
+    if (filePath.endsWith('.wasm')) res.setHeader('Content-Type', 'application/wasm');
+  }
+}));
+
 mountBrowserProxy(app, {
   allowedOrigins: allowedMediaOrigins,
   resolveSession(sessionId) {
@@ -1342,6 +1355,27 @@ mountBrowserFallback(app);
 // machine or the local network through it.
 wisp.options.allow_loopback_ips = false;
 wisp.options.allow_private_ips = false;
+
+// Only BSMS Web pages may open a Wisp connection. A WebSocket request carries
+// no CORS check, so without this every website could send its traffic through
+// this Mac.
+function wispOriginAllowed(origin) {
+  if (!origin) return false;
+  let host = '';
+  try {
+    host = new URL(origin).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host === 'bsms-web.com' || host.endsWith('.bsms-web.com')) return true;
+  if (host.endsWith('.vercel.app')) return true;
+  if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') return true;
+  const extra = String(process.env.BSMS_WEB_BROWSER_ORIGINS || '')
+    .split(',')
+    .map(value => value.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  return extra.includes(origin.replace(/\/+$/, ''));
+}
 const httpServer = app.listen(PORT, HOST, () => {
   console.log('[BSMS Web Mac API] Listening on http://' + HOST + ':' + PORT);
   console.log('[BSMS Web Mac API] JSON snapshot: ' + DATA_FILE);
@@ -1351,6 +1385,10 @@ const httpServer = app.listen(PORT, HOST, () => {
 httpServer.on('upgrade', (request, socket, head) => {
   if (!String(request.url || '').startsWith('/wisp')) {
     socket.destroy();
+    return;
+  }
+  if (!wispOriginAllowed(String(request.headers.origin || ''))) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
   wisp.routeRequest(request, socket, head);

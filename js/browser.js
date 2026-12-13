@@ -10,7 +10,9 @@
   // New engine: the Scramjet frames under /sj/. Add ?engine=classic to the
   // Browser address to use the older page-by-page engine instead.
   const USE_SCRAMJET = new URLSearchParams(window.location.search).get('engine') !== 'classic';
-  const SCRAMJET_URL = '/sj/';
+  // Served by the API, so a framed website shares no origin with this page and
+  // cannot read the account data kept here.
+  const SCRAMJET_URL = proxy + '/sj/';
   const STORAGE_URL = proxy + '/v1/browser/storage';
 
   const MAX_TABS = 12;
@@ -205,6 +207,7 @@
   function createTab(url = '') {
     const tab = {
       id: 't' + (++tabSeq),
+      nonce: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2),
       url: '',
       title: 'New tab',
       history: [],
@@ -247,7 +250,11 @@
     if (tab.frame) return tab.frame;
     const frame = frameTemplate.content.firstElementChild.cloneNode(true);
     // Every tab has its own frame, so every frame finishes its own loading bar.
-    frame.addEventListener('load', () => finishLoading(tab));
+    // With the Scramjet engine the frame is a host page that finishes long
+    // before the site does, so it reports its own progress instead.
+    frame.addEventListener('load', () => {
+      if (!USE_SCRAMJET) finishLoading(tab);
+    });
     tab.view.append(frame);
     tab.frame = frame;
     return frame;
@@ -415,6 +422,9 @@
       // so sites that talk to their own servers work.
       pageUrl = new URL(SCRAMJET_URL, window.location.href);
       pageUrl.searchParams.set('url', normalized);
+      // The frame must echo this value back, so only the host page can change
+      // the address bar and the loading bar.
+      pageUrl.searchParams.set('nonce', tab.nonce);
     } else {
       await ensureSession();
       const ticket = await getTicket(tab, normalized);
@@ -936,6 +946,12 @@
     }
     if (data.type === 'bsms-browser-blocked' && typeof data.url === 'string') {
       try { showBlocked(tab, normalizeAddress(data.url), true); } catch {}
+      return;
+    }
+    if (data.nonce && data.nonce !== tab.nonce) return;
+    if (data.type === 'bsms-browser-progress') {
+      if (data.state === 'start') startLoading(tab);
+      else if (data.state === 'done') finishLoading(tab);
       return;
     }
     if (data.type !== 'bsms-browser-location' || typeof data.url !== 'string') return;
