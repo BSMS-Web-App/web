@@ -975,7 +975,8 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
       res.setHeader('Access-Control-Max-Age', '86400');
       return res.status(204).end();
     }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // No X-Content-Type-Options here: it would also hit images, fonts and media,
+    // and the browser would then refuse a file whose type is a little wrong.
     res.setHeader('Referrer-Policy', 'no-referrer');
     return next();
   });
