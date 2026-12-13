@@ -11,7 +11,9 @@
   const shell = $('browserShell');
   const signinLink = $('signinLink');
   const toast = $('toast');
-  const proxy = String(window.BSMS_READER_PROXY_ORIGIN || '').replace(/\/+$/, '');
+  const proxy = String(window.BSMS_BROWSER_ORIGIN || '').replace(/\/+$/, '');
+  const SESSION_URL = proxy + '/v1/browser/session';
+  const PAGE_URL = proxy + '/v1/browser/page';
 
   let token = null;
   let current = '';
@@ -160,20 +162,27 @@
     if (!proxy) throw new Error('The BSMS Web Browser service is not configured.');
     let account;
     try { account = JSON.parse(localStorage.getItem('bsms_auth_session') || 'null'); } catch {}
-    const sessionId = localStorage.getItem('session_id');
-    if (!sessionId || !account?.loggedIn || !account?.uid) {
+    const sessionId = localStorage.getItem('session_id') || '';
+    // Testing mode: the Browser service can start without a BSMS Web sign-in.
+    // It answers `open: true` and the page keeps working.
+    if (!sessionId && !(account?.loggedIn && account?.uid)) {
+      const probe = await fetch(SESSION_URL, {
+        method: 'POST',
+        mode: 'cors',
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({ sessionId: '' })
+      });
+      const probeResult = await probe.json().catch(() => ({}));
+      if (probe.ok && probeResult.token && probeResult.open) return probeResult.token;
       throw new Error('Sign in to your BSMS Web account first.');
     }
-    const response = await fetch(proxy + '/session', {
+    // A plain-text body keeps this a simple CORS request, so the browser does
+    // not have to send a preflight before the first page can load.
+    const response = await fetch(SESSION_URL, {
       method: 'POST',
       mode: 'cors',
-      credentials: 'omit',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Session-ID': sessionId,
-        'X-UID': account.uid
-      },
-      body: '{}'
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ sessionId })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || !result.token) {
@@ -190,7 +199,7 @@
     current = address;
     renderAddress(address);
     blocked.hidden = true;
-    const pageUrl = new URL(proxy + '/page');
+    const pageUrl = new URL(PAGE_URL);
     pageUrl.searchParams.set('url', address);
     pageUrl.searchParams.set('token', token);
     frame.src = pageUrl.href;

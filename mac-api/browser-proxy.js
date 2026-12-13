@@ -1,0 +1,940 @@
+/*
+ * BSMS Web
+ * Copyright © 2026 Jellyfish Jelly
+ * SPDX-License-Identifier: AGPL-3.0-only
+ *
+ * BSMS Web Browser: a server-side web proxy for the Browser page.
+ *
+ * How it works:
+ *  - The site signs a BSMS session in with POST /v1/browser/session.
+ *  - The Browser loads every page and asset through GET /v1/browser/page.
+ *  - Pages are fetched by this server, never by the visitor's browser, so the
+ *    destination website sees this server's address.
+ *  - Cookies live in this server process, one jar per Browser session. They are
+ *    never sent to the page, so `HttpOnly` is real and a website cannot read the
+ *    cookies of another website.
+ *  - Private, loopback and non-public addresses are refused before connecting.
+ */
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import express from 'express';
+import https from 'node:https';
+import net from 'node:net';
+import * as cheerio from 'cheerio';
+import { rateLimit } from 'express-rate-limit';
+import zlib from 'node:zlib';
+
+const SESSION_TTL_MS = 30 * 60 * 1000;
+const SESSION_MAX = 2000;
+const COOKIE_MAX = 300;
+const COOKIE_MAX_BYTES = 4096;
+// Page and form limits are configurable. Assets, images, media and other files
+// stream through with no size limit.
+const MAX_HTML_BYTES = Number.parseFloat(process.env.BSMS_WEB_BROWSER_MAX_PAGE_MB || '8') * 1024 * 1024;
+const MAX_FORM_BYTES = Number.parseFloat(process.env.BSMS_WEB_BROWSER_MAX_FORM_MB || '1024') * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 20000;
+const MAX_REDIRECTS = 6;
+const PAGE_PATH = '/v1/browser/page';
+
+/* ------------------------------------------------------------------ */
+/* Address safety                                                      */
+/* ------------------------------------------------------------------ */
+
+function ipv4ToBigInt(host) {
+  const parts = String(host).split('.');
+  if (parts.length !== 4) return null;
+  let value = 0n;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const number = Number(part);
+    if (number > 255) return null;
+    value = (value << 8n) | BigInt(number);
+  }
+  return value;
+}
+
+const BLOCKED_V4 = [
+  [0x00000000n, 8], [0x0a000000n, 8], [0x64400000n, 10], [0x7f000000n, 8],
+  [0xa9fe0000n, 16], [0xac100000n, 12], [0xc0000000n, 24], [0xc0000200n, 24],
+  [0xc01fc400n, 24], [0xc034c100n, 24], [0xc0586300n, 24], [0xc0af3000n, 24],
+  [0xc0a80000n, 16], [0xc6120000n, 15], [0xc6336400n, 24], [0xcb007100n, 24],
+  [0xe0000000n, 4], [0xf0000000n, 4]
+];
+
+function inV4Range(value, network, prefix) {
+  const shift = BigInt(32 - prefix);
+  const mask = ((1n << 32n) - 1n) ^ ((1n << shift) - 1n);
+  return (value & mask) === (network & mask);
+}
+
+function isPublicIPv4(host) {
+  const value = ipv4ToBigInt(host);
+  if (value === null) return false;
+  return !BLOCKED_V4.some(([network, prefix]) => inV4Range(value, network, prefix));
+}
+
+function parseIPv6(host) {
+  let text = String(host).replace(/^\[|\]$/g, '').toLowerCase();
+  if (!text.includes(':')) return null;
+  if (text.includes('.')) {
+    const cut = text.lastIndexOf(':');
+    const v4 = ipv4ToBigInt(text.slice(cut + 1));
+    if (cut < 0 || v4 === null) return null;
+    text = text.slice(0, cut + 1) + ((v4 >> 16n) & 0xffffn).toString(16) + ':' + (v4 & 0xffffn).toString(16);
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (halves.length === 1 && left.length !== 8) return null;
+  if (halves.length === 2 && left.length + right.length >= 8) return null;
+  const parts = halves.length === 2
+    ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right]
+    : left;
+  if (parts.some(part => !/^[0-9a-f]{1,4}$/.test(part))) return null;
+  return parts.reduce((result, part) => (result << 16n) | BigInt(parseInt(part, 16)), 0n);
+}
+
+function inV6Range(value, network, prefix) {
+  const shift = BigInt(128 - prefix);
+  const mask = ((1n << 128n) - 1n) ^ ((1n << shift) - 1n);
+  return (value & mask) === (network & mask);
+}
+
+function isPublicIPv6(host) {
+  const value = parseIPv6(host);
+  if (value === null) return false;
+  if (!inV6Range(value, 0x20000000000000000000000000000000n, 3)) return false;
+  return !(
+    inV6Range(value, 0x20010db8000000000000000000000000n, 32) ||
+    inV6Range(value, 0x20010000000000000000000000000000n, 23) ||
+    inV6Range(value, 0x20020000000000000000000000000000n, 16)
+  );
+}
+
+function isPublicAddress(address) {
+  const family = net.isIP(address);
+  if (family === 4) return isPublicIPv4(address);
+  if (family === 6) return isPublicIPv6(address);
+  return false;
+}
+
+const BLOCKED_HOSTS = [
+  'localhost', 'localhost.localdomain', 'local', 'internal', 'test',
+  'invalid', 'example', 'home.arpa'
+];
+const DNS_CACHE_MS = 60 * 1000;
+const dnsCache = new Map();
+
+const BLOCKED_SUFFIXES = [
+  '.localhost', '.local', '.internal', '.home.arpa', '.test',
+  '.invalid', '.example', '.lan', '.intranet', '.onion'
+];
+
+function isBsmsHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return host === 'bsms-web.com' || host.endsWith('.bsms-web.com');
+}
+
+/** Checks a URL and returns the verified public address, or throws. */
+async function verifyDestination(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new BrowserError(400, 'That website address is not valid.');
+  }
+  if (url.protocol !== 'https:') {
+    throw new BrowserError(400, 'The Browser only opens HTTPS websites.');
+  }
+  if (url.username || url.password) {
+    throw new BrowserError(400, 'Website addresses with a user name or password are blocked.');
+  }
+  if (url.port && url.port !== '443') {
+    throw new BrowserError(400, 'Only the standard HTTPS port is allowed.');
+  }
+  if (url.hostname.includes('%')) {
+    throw new BrowserError(400, 'That website address is not supported.');
+  }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host) throw new BrowserError(400, 'Enter a valid website address.');
+  if (isBsmsHost(host)) {
+    throw new BrowserError(403, 'BSMS Web pages cannot be opened inside the Browser.');
+  }
+  if (BLOCKED_HOSTS.includes(host) || BLOCKED_SUFFIXES.some(suffix => host.endsWith(suffix))) {
+    throw new BrowserError(403, 'Private and local website addresses are blocked.');
+  }
+
+  if (host.startsWith('[') || net.isIP(host) === 6) {
+    if (!isPublicIPv6(host)) throw new BrowserError(403, 'Private and local web addresses are blocked.');
+    return { url, address: host.replace(/^\[|\]$/g, ''), family: 6 };
+  }
+  if (/^[0-9.]+$/.test(host)) {
+    if (!isPublicIPv4(host)) throw new BrowserError(403, 'Private and local website addresses are blocked.');
+    return { url, address: host, family: 4 };
+  }
+  if (!host.includes('.')) {
+    throw new BrowserError(400, 'Enter a complete website address, such as example.com.');
+  }
+
+  const cached = dnsCache.get(host);
+  let answers;
+  if (cached && Date.now() - cached.at < DNS_CACHE_MS) {
+    answers = cached.answers;
+  } else {
+    try {
+      answers = await dns.lookup(host, { all: true, verbatim: true });
+    } catch {
+      throw new BrowserError(502, 'That website address could not be found.');
+    }
+    if (dnsCache.size >= 500) dnsCache.delete(dnsCache.keys().next().value);
+    dnsCache.set(host, { answers, at: Date.now() });
+  }
+  if (!answers.length) throw new BrowserError(502, 'That website address could not be found.');
+  // Every answer must be public. One private answer blocks the request, so a
+  // hostname cannot point at the local network.
+  for (const answer of answers) {
+    if (!isPublicAddress(answer.address)) {
+      throw new BrowserError(403, 'Private and local website addresses are blocked.');
+    }
+  }
+  const chosen = answers.find(answer => answer.family === 4) || answers[0];
+  return { url, address: chosen.address, family: chosen.family };
+}
+
+class BrowserError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Cookie jar                                                          */
+/* ------------------------------------------------------------------ */
+
+function parseSetCookie(raw) {
+  const text = String(raw || '');
+  const separator = text.indexOf(';');
+  const pair = separator === -1 ? text : text.slice(0, separator);
+  const equals = pair.indexOf('=');
+  if (equals < 1) return null;
+  const name = pair.slice(0, equals).trim();
+  const value = pair.slice(equals + 1).trim();
+  if (!name || name.length > 256) return null;
+
+  const cookie = { name, value, domain: null, hostOnly: true, path: '/', expires: null, secure: false, httpOnly: false, sameSite: 'lax' };
+  if (separator !== -1) {
+    for (const attribute of text.slice(separator + 1).split(';')) {
+      const index = attribute.indexOf('=');
+      const key = (index === -1 ? attribute : attribute.slice(0, index)).trim().toLowerCase();
+      const attrValue = index === -1 ? '' : attribute.slice(index + 1).trim();
+      if (key === 'domain' && attrValue) {
+        cookie.domain = attrValue.replace(/^\./, '').toLowerCase();
+        cookie.hostOnly = false;
+      } else if (key === 'path' && attrValue.startsWith('/')) {
+        cookie.path = attrValue;
+      } else if (key === 'expires') {
+        const time = Date.parse(attrValue);
+        if (Number.isFinite(time)) cookie.expires = time;
+      } else if (key === 'max-age') {
+        const seconds = Number(attrValue);
+        if (Number.isFinite(seconds)) cookie.expires = Date.now() + seconds * 1000;
+      } else if (key === 'secure') {
+        cookie.secure = true;
+      } else if (key === 'httponly') {
+        cookie.httpOnly = true;
+      } else if (key === 'samesite') {
+        const mode = attrValue.toLowerCase();
+        if (mode === 'strict' || mode === 'lax' || mode === 'none') cookie.sameSite = mode;
+      }
+    }
+  }
+  if (Buffer.byteLength(name + value) > COOKIE_MAX_BYTES) return null;
+  return cookie;
+}
+
+function domainMatches(host, cookie) {
+  if (cookie.hostOnly) return host === cookie.domain;
+  return host === cookie.domain || host.endsWith('.' + cookie.domain);
+}
+
+function pathMatches(path, cookie) {
+  if (cookie.path === '/') return true;
+  if (path === cookie.path) return true;
+  return path.startsWith(cookie.path) && (cookie.path.endsWith('/') || path[cookie.path.length] === '/');
+}
+
+class CookieJar {
+  constructor() {
+    this.cookies = [];
+  }
+
+  set(url, setCookieHeaders) {
+    const requestHost = url.hostname.toLowerCase().replace(/\.$/, '');
+    for (const raw of setCookieHeaders || []) {
+      const cookie = parseSetCookie(raw);
+      if (!cookie) continue;
+      if (!cookie.domain) {
+        cookie.domain = requestHost;
+        cookie.hostOnly = true;
+      }
+      // A response may not set a cookie for an unrelated domain.
+      if (!domainMatches(requestHost, cookie)) continue;
+      const expired = cookie.expires !== null && cookie.expires <= Date.now();
+      this.cookies = this.cookies.filter(existing => !(
+        existing.name === cookie.name &&
+        existing.domain === cookie.domain &&
+        existing.path === cookie.path
+      ));
+      if (expired || !cookie.value) continue;
+      this.cookies.push(cookie);
+    }
+    // Keep the jar small and drop the oldest entries first.
+    if (this.cookies.length > COOKIE_MAX) {
+      this.cookies = this.cookies.slice(this.cookies.length - COOKIE_MAX);
+    }
+  }
+
+  header(url) {
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    const path = url.pathname || '/';
+    const now = Date.now();
+    this.cookies = this.cookies.filter(cookie => cookie.expires === null || cookie.expires > now);
+    const parts = [];
+    for (const cookie of this.cookies) {
+      if (!domainMatches(host, cookie)) continue;
+      if (!pathMatches(path, cookie)) continue;
+      parts.push(cookie.name + '=' + cookie.value);
+      if (parts.length >= 60) break;
+    }
+    return parts.join('; ');
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Sessions                                                            */
+/* ------------------------------------------------------------------ */
+
+const sessions = new Map();
+
+function createSessionToken(resolved) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  sessions.set(token, {
+    uid: resolved.uid,
+    sessionId: resolved.sessionId,
+    jar: new CookieJar(),
+    created: Date.now(),
+    seen: Date.now()
+  });
+  return token;
+}
+
+function getSession(token) {
+  if (typeof token !== 'string' || !token || token.length > 200) return null;
+  const session = sessions.get(token);
+  if (!session) return null;
+  if (Date.now() - session.seen > SESSION_TTL_MS) {
+    sessions.delete(token);
+    return null;
+  }
+  session.seen = Date.now();
+  return session;
+}
+
+// Testing switch: allow the Browser to start without a BSMS Web account.
+const OPEN_ACCESS = String(process.env.BSMS_WEB_BROWSER_OPEN || '').toLowerCase() === 'true';
+
+const sessionSweeper = setInterval(() => {
+  const now = Date.now();
+  for (const [token, session] of sessions) {
+    if (now - session.seen > SESSION_TTL_MS) sessions.delete(token);
+  }
+}, 60 * 1000);
+sessionSweeper.unref?.();
+
+/* ------------------------------------------------------------------ */
+/* Upstream requests                                                   */
+/* ------------------------------------------------------------------ */
+
+function httpRequest(destination, options) {
+  return new Promise((resolve, reject) => {
+    const request = https.request(destination.url, {
+      method: options.method,
+      headers: options.headers,
+      timeout: FETCH_TIMEOUT_MS,
+      // Pin the verified address so a second DNS answer cannot send us to the
+      // local network between the check and the connection.
+      lookup: (_hostname, lookupOptions, callback) => {
+        if (lookupOptions && lookupOptions.all) {
+          return callback(null, [{ address: destination.address, family: destination.family }]);
+        }
+        return callback(null, destination.address, destination.family);
+      }
+    }, response => resolve({ request, response }));
+
+    request.on('timeout', () => {
+      request.destroy(new BrowserError(504, 'That website took too long to answer.'));
+    });
+    request.on('error', error => {
+      reject(error instanceof BrowserError
+        ? error
+        : new BrowserError(502, 'That website could not be reached.'));
+    });
+    if (options.body) request.write(options.body);
+    request.end();
+  });
+}
+
+async function fetchPage(destination, method, requestHeaders, body) {
+  let current = destination;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const headers = {
+      'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      'accept': requestHeaders.accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+      'accept-language': requestHeaders['accept-language'] || 'en-US,en;q=0.9',
+      'accept-encoding': 'identity',
+      'referer': destination.url.href,
+      'origin': destination.url.origin
+    };
+    const cookie = destination.jar ? destination.jar.header(current.url) : '';
+    if (cookie) headers.cookie = cookie;
+    if (body && requestHeaders['content-type']) {
+      headers['content-type'] = requestHeaders['content-type'];
+      headers['content-length'] = String(body.length);
+    }
+    if (requestHeaders.range) headers.range = requestHeaders.range;
+    if (requestHeaders['if-none-match']) headers['if-none-match'] = requestHeaders['if-none-match'];
+    if (requestHeaders['if-modified-since']) headers['if-modified-since'] = requestHeaders['if-modified-since'];
+
+    const { response } = await httpRequest(current, { method, headers, body });
+    if (response.headers['set-cookie'] && destination.jar) {
+      destination.jar.set(current.url, response.headers['set-cookie']);
+    }
+
+    const status = response.statusCode || 502;
+    if ([301, 302, 303, 307, 308].includes(status)) {
+      const location = response.headers.location;
+      response.resume();
+      if (!location) {
+        throw new BrowserError(502, 'That website sent an invalid redirect.');
+      }
+      const next = new URL(location, current.url);
+      const verified = await verifyDestination(next.href);
+      // 303, and 301/302 for a POST, become a GET on the next hop.
+      if (status === 303 || ((status === 301 || status === 302) && method === 'POST')) {
+        method = 'GET';
+        body = null;
+      }
+      current = { ...verified, url: verified.url, jar: destination.jar };
+      continue;
+    }
+    return { response, finalUrl: current.url, status };
+  }
+  throw new BrowserError(508, 'That website redirected too many times.');
+}
+
+function readBody(response, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    response.on('data', chunk => {
+      total += chunk.length;
+      if (total > limit) {
+        response.destroy();
+        resolve(null);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    response.on('end', () => resolve(Buffer.concat(chunks)));
+    response.on('error', reject);
+  });
+}
+
+function decodeBody(buffer, encoding) {
+  const type = String(encoding || '').toLowerCase();
+  try {
+    if (type === 'gzip' || type === 'x-gzip') return zlib.gunzipSync(buffer);
+    if (type === 'deflate') return zlib.inflateSync(buffer);
+    if (type === 'br') return zlib.brotliDecompressSync(buffer);
+  } catch {
+    return null;
+  }
+  return buffer;
+}
+
+/* ------------------------------------------------------------------ */
+/* Rewriting                                                           */
+/* ------------------------------------------------------------------ */
+
+function proxyUrlFor(absoluteUrl, token) {
+  return PAGE_PATH + '?url=' + encodeURIComponent(absoluteUrl) + '&token=' + encodeURIComponent(token);
+}
+
+function absoluteUrl(raw, base) {
+  const value = String(raw || '').trim();
+  if (!value) return null;
+  if (/^(#|data:|blob:|mailto:|tel:|javascript:|about:|sms:)/i.test(value)) return null;
+  try {
+    const url = new URL(value, base);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function rewriteCss(css, base, token) {
+  const rewrite = raw => {
+    const value = String(raw || '').trim();
+    if (!value || value.startsWith('#') || /^(data:|blob:)/i.test(value)) return value;
+    const url = absoluteUrl(value, base);
+    if (!url) return value;
+    return proxyUrlFor(url.href, token);
+  };
+  let output = css.replace(
+    /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi,
+    (_match, doubleQuoted, singleQuoted, bare) => 'url("' + rewrite(doubleQuoted ?? singleQuoted ?? bare) + '")'
+  );
+  output = output.replace(
+    /@import\s+(?:"([^"]+)"|'([^']+)')/gi,
+    (_match, doubleQuoted, singleQuoted) => '@import url("' + rewrite(doubleQuoted ?? singleQuoted) + '")'
+  );
+  return output;
+}
+
+function rewriteSrcset(value, base, token) {
+  return String(value).split(/,(?=\s*(?:https?:|\/\/|\/|\.\/|\.\.\/|data:))/i).map(part => {
+    const match = part.trim().match(/^(\S+)(\s+.*)?$/);
+    if (!match) return part;
+    if (/^data:/i.test(match[1])) return part.trim();
+    const url = absoluteUrl(match[1], base);
+    return (url ? proxyUrlFor(url.href, token) : match[1]) + (match[2] || '');
+  }).join(', ');
+}
+
+const REWRITE_ATTRIBUTES = ['href', 'src', 'action', 'formaction', 'poster', 'data', 'data-src', 'data-original', 'data-lazy-src'];
+const REMOVE_ATTRIBUTES = ['integrity', 'crossorigin', 'nonce', 'srcdoc', 'autofocus', 'ping'];
+
+function clientScript(baseUrl, token) {
+  const base = JSON.stringify(baseUrl);
+  const tokenJson = JSON.stringify(token);
+  const pagePath = JSON.stringify(PAGE_PATH);
+  return `(function(){
+"use strict";
+var BASE=${base},TOKEN=${tokenJson},PAGE=${pagePath};
+var PROXY=window.location.origin+PAGE;
+function toProxy(raw){
+  var value=String(raw==null?"":raw);
+  if(/^(#|data:|blob:|mailto:|tel:|javascript:|about:)/i.test(value))return value;
+  if(value.indexOf(PROXY+"?")===0)return value;
+  var target;
+  try{target=new URL(value,BASE).href;}catch(e){return value;}
+  if(!/^https?:/i.test(target))return value;
+  return PROXY+"?url="+encodeURIComponent(target)+"&token="+encodeURIComponent(TOKEN);
+}
+function realUrl(){
+  try{
+    var here=new URL(window.location.href);
+    var inner=here.searchParams.get("url");
+    if(here.origin+PAGE===here.origin+here.pathname&&inner)return inner;
+  }catch(e){}
+  return window.location.href;
+}
+function report(mode){
+  try{window.parent.postMessage({type:"bsms-browser-location",url:realUrl(),mode:mode||"push"},"*");}catch(e){}
+}
+var nativeFetch=window.fetch?window.fetch.bind(window):null;
+if(nativeFetch){
+  var NativeRequest=window.Request;
+  window.fetch=function(input,init){
+    try{
+      if(input instanceof NativeRequest){
+        return nativeFetch(new NativeRequest(toProxy(input.url),input),init);
+      }
+      return nativeFetch(toProxy(input),init);
+    }catch(e){return nativeFetch(input,init);}
+  };
+  window.Request=(function(Native){
+    function Wrapped(input,init){return new Native(toProxy(input instanceof Native?input.url:input),init);}
+    Wrapped.prototype=Native.prototype;
+    Object.setPrototypeOf(Wrapped,Native);
+    return Wrapped;
+  })(NativeRequest);
+}
+if(window.XMLHttpRequest){
+  var nativeOpen=window.XMLHttpRequest.prototype.open;
+  window.XMLHttpRequest.prototype.open=function(method,url){
+    var args=Array.prototype.slice.call(arguments);
+    args[1]=toProxy(url);
+    return nativeOpen.apply(this,args);
+  };
+}
+if(window.EventSource){
+  var NativeEventSource=window.EventSource;
+  window.EventSource=(function(Native){
+    function Wrapped(url,config){return new Native(toProxy(url),config);}
+    Wrapped.prototype=Native.prototype;
+    Object.setPrototypeOf(Wrapped,Native);
+    return Wrapped;
+  })(NativeEventSource);
+}
+if(window.history){
+  var nativePush=window.history.pushState.bind(window.history);
+  var nativeReplace=window.history.replaceState.bind(window.history);
+  window.history.pushState=function(state,title,url){
+    var result=url==null?nativePush(state,title):nativePush(state,title,toProxy(url));
+    report("push");
+    return result;
+  };
+  window.history.replaceState=function(state,title,url){
+    var result=url==null?nativeReplace(state,title):nativeReplace(state,title,toProxy(url));
+    report("replace");
+    return result;
+  };
+  window.addEventListener("popstate",function(){report("replace");});
+  window.addEventListener("hashchange",function(){report("replace");});
+}
+window.addEventListener("DOMContentLoaded",function(){report("replace");});
+report("replace");
+})();`;
+}
+
+function rewriteHtml(html, pageUrl, token) {
+  const $ = cheerio.load(html);
+  $('base, object, embed, portal').remove();
+  $('meta').each((_index, element) => {
+    const equiv = String($(element).attr('http-equiv') || '').toLowerCase();
+    if (equiv === 'refresh' || equiv === 'content-security-policy') $(element).remove();
+  });
+
+  $('*').each((_index, element) => {
+    const node = $(element);
+    for (const attribute of REMOVE_ATTRIBUTES) node.removeAttr(attribute);
+    for (const attribute of REWRITE_ATTRIBUTES) {
+      const raw = node.attr(attribute);
+      if (raw === undefined) continue;
+      if (raw.startsWith('#')) continue;
+      const url = absoluteUrl(raw, pageUrl);
+      if (!url) {
+        if (/^\s*(javascript:|mailto:|tel:|data:|blob:)/i.test(raw)) continue;
+        node.removeAttr(attribute);
+        continue;
+      }
+      node.attr(attribute, proxyUrlFor(url.href, token));
+    }
+    for (const attribute of ['srcset', 'data-srcset']) {
+      const raw = node.attr(attribute);
+      if (raw) node.attr(attribute, rewriteSrcset(raw, pageUrl, token));
+    }
+    const style = node.attr('style');
+    if (style) node.attr('style', rewriteCss(style, pageUrl, token));
+    if (element.tagName === 'a') node.attr('rel', 'noreferrer noopener');
+  });
+
+  $('style').each((_index, element) => {
+    const node = $(element);
+    const css = node.html();
+    if (css) node.text(rewriteCss(css, pageUrl, token));
+  });
+
+  const injection = '<script>' + clientScript(pageUrl, token) + '</script>';
+  if ($('head').length) {
+    $('head').prepend(injection);
+  } else {
+    $.root().prepend(injection);
+  }
+  return '<!DOCTYPE html>' + $.html();
+}
+
+/* ------------------------------------------------------------------ */
+/* Responses                                                           */
+/* ------------------------------------------------------------------ */
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[character]);
+}
+
+function sendMessagePage(res, status, title, detail) {
+  res.status(status).type('html').send(`<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;min-height:100%;background:#08080b;color:#fff;
+font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+main{max-width:36rem;margin:0 auto;padding:14vh 1.5rem;text-align:center}
+.mark{font-size:2.6rem;color:#ff7183;line-height:1}
+h1{font-size:1.5rem;margin:1rem 0 .5rem}
+p{color:#a0a0aa;margin:.4rem 0}
+a{color:#ff7183}
+</style></head><body><main>
+<div class="mark">⊘</div>
+<h1>${escapeHtml(title)}</h1>
+<p>${escapeHtml(detail)}</p>
+</main></body></html>`);
+}
+
+const PASS_HEADERS = [
+  'content-type', 'content-length', 'content-range', 'accept-ranges',
+  'content-disposition', 'etag', 'last-modified', 'expires'
+];
+
+/* ------------------------------------------------------------------ */
+/* Routes                                                              */
+/* ------------------------------------------------------------------ */
+
+// Extra website origins for the Browser, for example preview deployments or a
+// new custom domain. Comma-separated, full origins only.
+const EXTRA_ORIGINS = new Set(
+  String(process.env.BSMS_WEB_BROWSER_ORIGINS || '')
+    .split(',')
+    .map(value => value.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
+);
+
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (EXTRA_ORIGINS.has(origin)) return true;
+  try {
+    const url = new URL(origin);
+    const host = url.hostname.toLowerCase();
+    return host === 'bsms-web.com' ||
+      host.endsWith('.bsms-web.com') ||
+      host.endsWith('.vercel.app') ||
+      host === 'localhost' || host === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) {
+  if (OPEN_ACCESS) {
+    console.warn('[BSMS Web Browser] TESTING: account sign-in is OFF (BSMS_WEB_BROWSER_OPEN=true).');
+  }
+  const sessionLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many Browser sign-ins. Please wait a moment.' }
+  });
+  const pageLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 600,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { success: false, error: 'Too many Browser requests. Please wait a moment.' }
+  });
+
+  const router = express.Router();
+
+  router.use((req, res, next) => {
+    const origin = req.get('origin') || '';
+    const isPageRequest = req.path === '/page' || req.path.startsWith('/page/');
+    // A page inside the sandboxed iframe has an opaque origin, so its scripts
+    // send `Origin: null`. Those requests are page and asset requests, already
+    // authorized by the Browser token in the URL.
+    if (origin === 'null') {
+      if (!isPageRequest) {
+        return res.status(403).json({ success: false, error: 'Origin is not allowed.' });
+      }
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Vary', 'Origin');
+    } else if (origin) {
+      const allowed = isAllowedOrigin(origin) || (allowedOrigins && allowedOrigins.has(origin));
+      if (!allowed) return res.status(403).json({ success: false, error: 'Origin is not allowed.' });
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Session-ID');
+      res.setHeader('Access-Control-Max-Age', '86400');
+      return res.status(204).end();
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    return next();
+  });
+
+  // The session id comes in the body or in X-Session-ID. A body-only request
+  // needs no CORS preflight, which keeps the first request fast.
+  const sessionBody = express.text({ type: () => true, limit: '2kb' });
+  router.post('/session', sessionLimiter, sessionBody, (req, res) => {
+    let bodySessionId = '';
+    if (typeof req.body === 'string' && req.body) {
+      try { bodySessionId = String(JSON.parse(req.body)?.sessionId || ''); } catch { bodySessionId = ''; }
+    }
+    let sessionId = (req.get('x-session-id') || bodySessionId || '').trim();
+    // TESTING ONLY: with BSMS_WEB_BROWSER_OPEN=true the Browser starts without a
+    // BSMS Web sign-in. Leave this unset in production.
+    if (OPEN_ACCESS) {
+      const token = createSessionToken({ uid: 'browser-test', sessionId: sessionId || 'browser-test' });
+      return res.json({ success: true, token, expiresIn: SESSION_TTL_MS, open: true });
+    }
+    if (!sessionId || sessionId.length > 300) {
+      return res.status(401).json({ success: false, error: 'Sign in to your BSMS Web account first.' });
+    }
+    const resolved = typeof resolveSession === 'function' ? resolveSession(sessionId) : null;
+    if (!resolved) {
+      return res.status(401).json({ success: false, error: 'Sign in to your BSMS Web account first.' });
+    }
+    const token = createSessionToken({ uid: resolved.uid, sessionId });
+    return res.json({ success: true, token, expiresIn: SESSION_TTL_MS });
+  });
+
+  async function handlePage(req, res) {
+    const token = String(req.query.token || '');
+    const session = getSession(token);
+    if (!session) {
+      return sendMessagePage(res, 401, 'Your Browser session ended',
+        'Reload the page or sign in again to continue browsing.');
+    }
+
+    const raw = String(req.query.url || '');
+    let destination;
+    try {
+      destination = await verifyDestination(raw);
+    } catch (error) {
+      if (error instanceof BrowserError) {
+        return sendMessagePage(res, error.status, 'This page cannot be opened', error.message);
+      }
+      return sendMessagePage(res, 502, 'This page cannot be opened', 'The website did not answer.');
+    }
+    destination.jar = session.jar;
+
+    const method = String(req.method || 'GET').toUpperCase();
+    let body = null;
+    if (method === 'POST') {
+      body = Buffer.isBuffer(req.body) ? req.body : null;
+      if (!body) body = Buffer.alloc(0);
+      if (body.length > MAX_FORM_BYTES) {
+        return sendMessagePage(res, 413, 'That form is too large',
+          'The Browser limits form submissions to ' + Math.round(MAX_FORM_BYTES / (1024 * 1024)) + ' MB.');
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+
+    try {
+      const { response, finalUrl, status } = await fetchPage(destination, method, req.headers, body);
+      const type = String(response.headers['content-type'] || 'application/octet-stream').toLowerCase();
+      const isHtml = type.includes('text/html') || type.includes('application/xhtml+xml');
+      const isCss = type.includes('text/css');
+      const isText = type.startsWith('text/plain');
+
+      if (!isHtml && !isCss && !isText) {
+        for (const name of PASS_HEADERS) {
+          const value = response.headers[name];
+          if (value) res.setHeader(name, value);
+        }
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        if (/image\/svg/i.test(type)) {
+          res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+        }
+        res.status(status);
+        if (method === 'HEAD') {
+          response.resume();
+          return res.end();
+        }
+        // Stream straight through. No size cap on assets, images, media or files.
+        return response.pipe(res);
+      }
+
+      const limit = MAX_HTML_BYTES;
+      const rawBody = method === 'HEAD' ? Buffer.alloc(0) : await readBody(response, limit);
+      if (rawBody === null) {
+        return sendMessagePage(res, 413, 'That page is too large',
+          'The Browser limits pages to ' + Math.round(limit / (1024 * 1024)) + ' MB.');
+      }
+      const decoded = decodeBody(rawBody, response.headers['content-encoding']);
+      if (decoded === null) {
+        return sendMessagePage(res, 502, 'This page cannot be opened',
+          'The website sent a response the Browser could not read.');
+      }
+
+      const charsetMatch = type.match(/charset=([^;]+)/);
+      const charset = charsetMatch ? charsetMatch[1].trim().toLowerCase() : 'utf-8';
+      let text;
+      try {
+        text = new TextDecoder(charset === 'iso-8859-1' ? 'windows-1252' : charset).decode(decoded);
+      } catch {
+        text = decoded.toString('utf8');
+      }
+
+      if (isHtml) {
+        const html = rewriteHtml(text, finalUrl.href, token);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        // The iframe is sandboxed, so the page has an opaque origin and 'self'
+        // matches nothing. Name the allowed sources instead.
+        res.setHeader('Content-Security-Policy', [
+          "default-src https: data: blob:",
+          "script-src https: 'unsafe-inline' 'unsafe-eval' data: blob:",
+          "style-src https: 'unsafe-inline'",
+          "img-src https: data: blob:",
+          "font-src https: data:",
+          "media-src https: data: blob:",
+          "connect-src https:",
+          "form-action https:",
+          "frame-src https:",
+          "object-src 'none'",
+          "base-uri 'none'",
+          // Only BSMS Web pages may frame a Browser page.
+          ["frame-ancestors 'self' https://bsms-web.com https://*.bsms-web.com https://*.vercel.app",
+            ...EXTRA_ORIGINS].join(' ')
+        ].join('; '));
+        res.setHeader('Cache-Control', 'no-store');
+        res.status(status);
+        return method === 'HEAD' ? res.end() : res.send(html);
+      }
+
+      if (isCss) {
+        res.setHeader('Content-Type', 'text/css; charset=utf-8');
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.status(status);
+        return method === 'HEAD' ? res.end() : res.send(rewriteCss(text, finalUrl.href, token));
+      }
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      res.status(status);
+      return method === 'HEAD' ? res.end() : res.send(
+        '<!DOCTYPE html><meta charset="utf-8"><pre style="white-space:pre-wrap;font:14px/1.6 ui-monospace,monospace;padding:1.5rem">' +
+        escapeHtml(text) + '</pre>'
+      );
+    } catch (error) {
+      const status = error instanceof BrowserError ? error.status : 502;
+      const message = error instanceof BrowserError
+        ? error.message
+        : 'The website did not answer. Try again in a moment.';
+      if (!res.headersSent) return sendMessagePage(res, status, 'This page cannot be opened', message);
+      return res.end();
+    }
+  }
+
+  router.get('/page', pageLimiter, handlePage);
+  router.head('/page', pageLimiter, handlePage);
+  router.post('/page', pageLimiter, express.raw({ type: () => true, limit: MAX_FORM_BYTES }), handlePage);
+
+  router.use((_req, res) => res.status(404).json({ success: false, error: 'Not found.' }));
+
+  app.use('/v1/browser', router);
+  return router;
+}
+
+export const browserProxyInternals = {
+  parseSetCookie,
+  CookieJar,
+  isPublicAddress,
+  rewriteCss,
+  rewriteSrcset,
+  rewriteHtml,
+  verifyDestination,
+  BrowserError
+};

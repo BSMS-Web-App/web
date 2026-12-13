@@ -11,6 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { mountBrowserProxy } from './browser-proxy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -128,8 +129,42 @@ app.use('/v1', (req, res, next) => {
   const publicRead = req.path === '/media-public' || req.path.startsWith('/media-public/');
   const signedUpload = req.path.startsWith('/media-upload/') && (req.method === 'PUT' || req.method === 'OPTIONS');
   const sessionMediaTicket = req.path === '/media-upload-ticket' && (req.method === 'POST' || req.method === 'OPTIONS');
-  if (publicRead || signedUpload || sessionMediaTicket) return next();
+  // The Browser proxy authorizes each request with a Browser session token, not
+  // with the server API key, so these routes stay reachable from the site.
+  const browserProxy = req.path === '/browser' || req.path.startsWith('/browser/');
+  if (publicRead || signedUpload || sessionMediaTicket || browserProxy) return next();
   return requireApiKey(req, res, next);
+});
+
+// BSMS Web Browser proxy. The Browser page signs in with its BSMS session and
+// then loads every page and asset through /v1/browser/page.
+mountBrowserProxy(app, {
+  allowedOrigins: allowedMediaOrigins,
+  resolveSession(sessionId) {
+    const isValidForAccount = (candidate) => Boolean(
+      candidate &&
+      candidate.account_status !== 'banned' &&
+      candidate.account_status !== 'deleted' &&
+      (
+        (candidate.sessions && Object.prototype.hasOwnProperty.call(candidate.sessions, sessionId)) ||
+        candidate.creator_session_id === sessionId
+      )
+    );
+    let uid = sessionIndex.get(sessionId) || null;
+    let account = uid ? database.accounts?.[uid] : null;
+    if (!isValidForAccount(account)) {
+      uid = null;
+      account = null;
+      for (const [candidateUid, candidateAccount] of Object.entries(database.accounts || {})) {
+        if (!isValidForAccount(candidateAccount)) continue;
+        uid = candidateUid;
+        account = candidateAccount;
+        sessionIndex.set(sessionId, candidateUid);
+        break;
+      }
+    }
+    return isValidForAccount(account) ? { uid, account } : null;
+  }
 });
 
 app.options('/v1/media-upload/:mediaId', mediaUploadCors, (_req, res) => res.status(204).end());
