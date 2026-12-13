@@ -1008,9 +1008,10 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
   });
 
   async function handlePage(req, res) {
-    // `t` is a page ticket bound to one website host. `token` stays supported
-    // for older Browser pages that still send the session token.
-    const ticketValue = String(req.query.t || '');
+    // `t` is a page ticket bound to one website host. Subresources use `token`
+    // and carry the same ticket, so both names are accepted for it. `token`
+    // still works as a session token for older Browser pages.
+    const ticketValue = String(req.query.t || '') || String(req.query.token || '');
     const ticket = resolveTicket(ticketValue);
     const token = ticket ? ticket.token : String(req.query.token || '');
     const session = getSession(token);
