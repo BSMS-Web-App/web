@@ -49,7 +49,8 @@ const STATE_FILE = path.resolve(process.env.BSMS_WEB_BROWSER_STATE_FILE ||
   path.join(path.dirname(path.resolve(process.env.BSMS_WEB_DATA_FILE ||
     path.join(process.cwd(), '..', 'data', 'db.json'))), 'browser-state.json'));
 const STATE_MAX_ACCOUNTS = 500;
-const STORAGE_MAX_ORIGINS = 100;
+const STORAGE_MAX_ORIGINS = 2000;
+const ACCOUNT_STORAGE_MAX_BYTES = 50 * 1024 * 1024;
 const STORAGE_MAX_KEYS = 400;
 const STORAGE_MAX_VALUE_BYTES = 64 * 1024;
 const STORAGE_MAX_ORIGIN_BYTES = 1024 * 1024;
@@ -448,6 +449,19 @@ function applyStorageOps(uid, origin, area, ops) {
     const oldest = Object.keys(bucket)[0];
     if (!oldest) break;
     delete bucket[oldest];
+  }
+  // And never let one account fill it either: drop the oldest website first.
+  let total = 0;
+  for (const entryValue of Object.values(account.storage)) {
+    total += bucketBytes(entryValue.local || {}) + bucketBytes(entryValue.session || {});
+  }
+  while (total > ACCOUNT_STORAGE_MAX_BYTES) {
+    const origins = Object.keys(account.storage);
+    const oldest = origins.find(value => value !== origin) || origins[0];
+    if (!oldest || origins.length < 2) break;
+    const removed = account.storage[oldest];
+    total -= bucketBytes(removed.local || {}) + bucketBytes(removed.session || {});
+    delete account.storage[oldest];
   }
   scheduleStateSave();
 }
@@ -941,9 +955,11 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
     legacyHeaders: false,
     message: { success: false, error: 'Too many Browser sign-ins. Please wait a moment.' }
   });
+  // A single page can ask for a few hundred files, so this limit is high on
+  // purpose. It only stops abuse, not normal browsing.
   const pageLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 600,
+    limit: 6000,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { success: false, error: 'Too many Browser requests. Please wait a moment.' }
