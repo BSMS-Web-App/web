@@ -17,6 +17,8 @@
  */
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import https from 'node:https';
 import net from 'node:net';
@@ -35,6 +37,23 @@ const MAX_FORM_BYTES = Number.parseFloat(process.env.BSMS_WEB_BROWSER_MAX_FORM_M
 const FETCH_TIMEOUT_MS = 20000;
 const MAX_REDIRECTS = 6;
 const PAGE_PATH = '/v1/browser/page';
+// A page ticket is bound to one website host. It lets a page load its own
+// pictures, styles and scripts without putting the whole session token in a
+// URL that the website's own scripts can read.
+const TICKET_TTL_MS = 4 * 60 * 60 * 1000;
+const TICKET_MAX = 5000;
+
+// Cookies and website storage that must survive a restart, one entry per BSMS
+// account. The file sits next to the database snapshot.
+const STATE_FILE = path.resolve(process.env.BSMS_WEB_BROWSER_STATE_FILE ||
+  path.join(path.dirname(path.resolve(process.env.BSMS_WEB_DATA_FILE ||
+    path.join(process.cwd(), '..', 'data', 'db.json'))), 'browser-state.json'));
+const STATE_MAX_ACCOUNTS = 500;
+const STORAGE_MAX_ORIGINS = 100;
+const STORAGE_MAX_KEYS = 400;
+const STORAGE_MAX_VALUE_BYTES = 64 * 1024;
+const STORAGE_MAX_ORIGIN_BYTES = 1024 * 1024;
+const STORAGE_MAX_OPS = 200;
 
 /* ------------------------------------------------------------------ */
 /* Address safety                                                      */
@@ -294,6 +313,7 @@ class CookieJar {
     if (this.cookies.length > COOKIE_MAX) {
       this.cookies = this.cookies.slice(this.cookies.length - COOKIE_MAX);
     }
+    if (setCookieHeaders && setCookieHeaders.length && typeof this.onChange === 'function') this.onChange();
   }
 
   header(url) {
@@ -317,16 +337,162 @@ class CookieJar {
 /* ------------------------------------------------------------------ */
 
 const sessions = new Map();
+const tickets = new Map();
+
+/* Saved browser state: cookies and website storage, per account. */
+
+let browserState = null;
+let stateSaveTimer = null;
+
+function loadBrowserState() {
+  if (browserState) return browserState;
+  browserState = { version: 1, accounts: {} };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    if (parsed && typeof parsed === 'object' && parsed.accounts && typeof parsed.accounts === 'object') {
+      browserState = { version: 1, accounts: parsed.accounts };
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.error('[BSMS Web Browser] Could not read the saved browser state:', error.message);
+    }
+  }
+  return browserState;
+}
+
+function accountState(uid) {
+  const key = String(uid || 'guest').slice(0, 200);
+  const state = loadBrowserState();
+  let account = state.accounts[key];
+  if (!account || typeof account !== 'object') {
+    account = { cookies: [], storage: {} };
+    state.accounts[key] = account;
+  }
+  if (!Array.isArray(account.cookies)) account.cookies = [];
+  if (!account.storage || typeof account.storage !== 'object') account.storage = {};
+  return account;
+}
+
+function flushBrowserState() {
+  try {
+    const state = loadBrowserState();
+    const uids = Object.keys(state.accounts);
+    while (uids.length > STATE_MAX_ACCOUNTS) delete state.accounts[uids.shift()];
+    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+    const temp = STATE_FILE + '.tmp';
+    fs.writeFileSync(temp, JSON.stringify(state), { mode: 0o600 });
+    fs.renameSync(temp, STATE_FILE);
+  } catch (error) {
+    console.error('[BSMS Web Browser] Could not save the browser state:', error.message);
+  }
+}
+
+function scheduleStateSave() {
+  if (stateSaveTimer) return;
+  stateSaveTimer = setTimeout(() => {
+    stateSaveTimer = null;
+    flushBrowserState();
+  }, 1500);
+  stateSaveTimer.unref?.();
+}
+
+function persistCookies(session) {
+  if (!session || !session.jar) return;
+  const now = Date.now();
+  accountState(session.uid).cookies = session.jar.cookies
+    .filter(cookie => cookie.expires === null || cookie.expires > now)
+    .slice(-COOKIE_MAX);
+  scheduleStateSave();
+}
+
+function storedStorage(uid, origin) {
+  const entry = accountState(uid).storage[origin];
+  if (!entry || typeof entry !== 'object') return { local: {}, session: {} };
+  return {
+    local: entry.local && typeof entry.local === 'object' ? entry.local : {},
+    session: entry.session && typeof entry.session === 'object' ? entry.session : {}
+  };
+}
+
+function bucketBytes(bucket) {
+  return Object.values(bucket).reduce((total, value) => total + Buffer.byteLength(String(value)), 0);
+}
+
+function applyStorageOps(uid, origin, area, ops) {
+  const account = accountState(uid);
+  if (!account.storage[origin] && Object.keys(account.storage).length >= STORAGE_MAX_ORIGINS) {
+    throw new BrowserError(429, 'This account has saved too many websites.');
+  }
+  const entry = account.storage[origin] || (account.storage[origin] = { local: {}, session: {} });
+  const bucket = entry[area] && typeof entry[area] === 'object' ? entry[area] : (entry[area] = {});
+  for (const op of ops) {
+    if (!op || typeof op !== 'object') continue;
+    if (op.kind === 'clear') {
+      for (const key of Object.keys(bucket)) delete bucket[key];
+      continue;
+    }
+    const key = String(op.key ?? '').slice(0, 512);
+    if (!key) continue;
+    if (op.kind === 'remove') {
+      delete bucket[key];
+      continue;
+    }
+    if (op.kind !== 'set') continue;
+    const value = String(op.value ?? '');
+    if (Buffer.byteLength(value) > STORAGE_MAX_VALUE_BYTES) continue;
+    if (!(key in bucket) && Object.keys(bucket).length >= STORAGE_MAX_KEYS) continue;
+    bucket[key] = value;
+  }
+  // Never let one website fill the file.
+  while (bucketBytes(bucket) > STORAGE_MAX_ORIGIN_BYTES) {
+    const oldest = Object.keys(bucket)[0];
+    if (!oldest) break;
+    delete bucket[oldest];
+  }
+  scheduleStateSave();
+}
+
+function issueTicket(sessionToken, host) {
+  const ticket = crypto.randomBytes(24).toString('base64url');
+  if (tickets.size >= TICKET_MAX) tickets.delete(tickets.keys().next().value);
+  tickets.set(ticket, {
+    token: sessionToken,
+    host: String(host || '').toLowerCase(),
+    exp: Date.now() + TICKET_TTL_MS
+  });
+  return ticket;
+}
+
+function resolveTicket(value) {
+  if (typeof value !== 'string' || !value || value.length > 200) return null;
+  const ticket = tickets.get(value);
+  if (!ticket) return null;
+  if (Date.now() > ticket.exp) {
+    tickets.delete(value);
+    return null;
+  }
+  return ticket;
+}
 
 function createSessionToken(resolved) {
   const token = crypto.randomBytes(32).toString('base64url');
-  sessions.set(token, {
+  const jar = new CookieJar();
+  const now = Date.now();
+  // Bring back the cookies this account had last time, so website sign-ins
+  // survive a restart.
+  jar.cookies = accountState(resolved.uid).cookies
+    .filter(cookie => cookie && cookie.expires === null || cookie?.expires > now)
+    .filter(cookie => cookie && cookie.name && cookie.domain)
+    .map(cookie => ({ ...cookie }));
+  const session = {
     uid: resolved.uid,
     sessionId: resolved.sessionId,
-    jar: new CookieJar(),
+    jar,
     created: Date.now(),
     seen: Date.now()
-  });
+  };
+  jar.onChange = () => persistCookies(session);
+  sessions.set(token, session);
   return token;
 }
 
@@ -349,6 +515,9 @@ const sessionSweeper = setInterval(() => {
   const now = Date.now();
   for (const [token, session] of sessions) {
     if (now - session.seen > SESSION_TTL_MS) sessions.delete(token);
+  }
+  for (const [ticket, entry] of tickets) {
+    if (now > entry.exp || !sessions.has(entry.token)) tickets.delete(ticket);
   }
 }, 60 * 1000);
 sessionSweeper.unref?.();
@@ -517,14 +686,63 @@ function rewriteSrcset(value, base, token) {
 const REWRITE_ATTRIBUTES = ['href', 'src', 'action', 'formaction', 'poster', 'data', 'data-src', 'data-original', 'data-lazy-src'];
 const REMOVE_ATTRIBUTES = ['integrity', 'crossorigin', 'nonce', 'srcdoc', 'autofocus', 'ping'];
 
-function clientScript(baseUrl, token) {
+function clientScript(baseUrl, token, storage) {
   const base = JSON.stringify(baseUrl);
   const tokenJson = JSON.stringify(token);
   const pagePath = JSON.stringify(PAGE_PATH);
+  const seed = JSON.stringify(storage || { local: {}, session: {} }).replace(/</g, '\\u003c');
+  const originJson = JSON.stringify(new URL(baseUrl).origin);
   return `(function(){
 "use strict";
-var BASE=${base},TOKEN=${tokenJson},PAGE=${pagePath};
+var BASE=${base},TOKEN=${tokenJson},PAGE=${pagePath},ORIGIN=${originJson},SEED=${seed};
 var PROXY=window.location.origin+PAGE;
+/* Website storage. A sandboxed page has no origin of its own, so the browser's
+   own localStorage throws. Keep the data in memory and send every change to the
+   Browser page, which saves it on the server per website. */
+(function(){
+  function seedFor(areaName){
+    var area=SEED[areaName];
+    return area&&typeof area==="object"?area:{};
+  }
+  function makeArea(areaName){
+    var store=Object.create(null);
+    var initial=seedFor(areaName);
+    for(var key in initial){
+      if(Object.prototype.hasOwnProperty.call(initial,key))store[key]=String(initial[key]);
+    }
+    function sync(ops){
+      try{window.parent.postMessage({type:"bsms-browser-storage",origin:ORIGIN,area:areaName==="local"?"localStorage":"sessionStorage",ops:ops},"*");}catch(e){}
+    }
+    var api={
+      getItem:function(key){key=String(key);return Object.prototype.hasOwnProperty.call(store,key)?store[key]:null;},
+      setItem:function(key,value){key=String(key);store[key]=String(value);sync([{kind:"set",key:key,value:store[key]}]);},
+      removeItem:function(key){key=String(key);if(Object.prototype.hasOwnProperty.call(store,key)){delete store[key];sync([{kind:"remove",key:key}]);}},
+      clear:function(){store=Object.create(null);sync([{kind:"clear"}]);},
+      key:function(index){var keys=Object.keys(store);return index>=0&&index<keys.length?keys[index]:null;}
+    };
+    Object.defineProperty(api,"length",{get:function(){return Object.keys(store).length;}});
+    return new Proxy(api,{
+      get:function(target,property){
+        if(property in target){var value=target[property];return typeof value==="function"?value.bind(target):value;}
+        if(typeof property!=="string")return undefined;
+        return Object.prototype.hasOwnProperty.call(store,property)?store[property]:undefined;
+      },
+      set:function(target,property,value){if(typeof property==="string")return target.setItem(property,value),true;return true;},
+      deleteProperty:function(target,property){if(typeof property==="string")target.removeItem(property);return true;},
+      has:function(target,property){return (property in target)||Object.prototype.hasOwnProperty.call(store,String(property));},
+      ownKeys:function(){return Object.keys(store);},
+      getOwnPropertyDescriptor:function(target,property){
+        if(Object.prototype.hasOwnProperty.call(store,String(property))){
+          return {value:store[String(property)],enumerable:true,configurable:true,writable:true};
+        }
+        return undefined;
+      }
+    });
+  }
+  var local=makeArea("local"),session=makeArea("session");
+  try{Object.defineProperty(window,"localStorage",{configurable:true,get:function(){return local;}});}catch(e){}
+  try{Object.defineProperty(window,"sessionStorage",{configurable:true,get:function(){return session;}});}catch(e){}
+})();
 function toProxy(raw){
   var value=String(raw==null?"":raw);
   if(/^(#|data:|blob:|mailto:|tel:|javascript:|about:)/i.test(value))return value;
@@ -601,7 +819,7 @@ report("replace");
 })();`;
 }
 
-function rewriteHtml(html, pageUrl, token) {
+function rewriteHtml(html, pageUrl, token, storage) {
   const $ = cheerio.load(html);
   $('base, object, embed, portal').remove();
   $('meta').each((_index, element) => {
@@ -639,7 +857,7 @@ function rewriteHtml(html, pageUrl, token) {
     if (css) node.text(rewriteCss(css, pageUrl, token));
   });
 
-  const injection = '<script>' + clientScript(pageUrl, token) + '</script>';
+  const injection = '<script>' + clientScript(pageUrl, token, storage) + '</script>';
   if ($('head').length) {
     $('head').prepend(injection);
   } else {
@@ -789,8 +1007,13 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
   });
 
   async function handlePage(req, res) {
-    const token = String(req.query.token || '');
+    // `t` is a page ticket bound to one website host. `token` stays supported
+    // for older Browser pages that still send the session token.
+    const ticketValue = String(req.query.t || '');
+    const ticket = resolveTicket(ticketValue);
+    const token = ticket ? ticket.token : String(req.query.token || '');
     const session = getSession(token);
+    const key = ticket ? ticketValue : token;
     if (!session) {
       return sendMessagePage(res, 401, 'Your Browser session ended',
         'Reload the page or sign in again to continue browsing.');
@@ -869,7 +1092,7 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
       }
 
       if (isHtml) {
-        const html = rewriteHtml(text, finalUrl.href, token);
+        const html = rewriteHtml(text, finalUrl.href, key, storedStorage(session.uid, finalUrl.origin));
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         // The iframe is sandboxed, so the page has an opaque origin and 'self'
         // matches nothing. Name the allowed sources instead.
@@ -898,7 +1121,7 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
         res.setHeader('Content-Type', 'text/css; charset=utf-8');
         res.setHeader('Cache-Control', 'private, max-age=300');
         res.status(status);
-        return method === 'HEAD' ? res.end() : res.send(rewriteCss(text, finalUrl.href, token));
+        return method === 'HEAD' ? res.end() : res.send(rewriteCss(text, finalUrl.href, key));
       }
 
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -921,6 +1144,70 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
   router.get('/page', pageLimiter, handlePage);
   router.head('/page', pageLimiter, handlePage);
   router.post('/page', pageLimiter, express.raw({ type: () => true, limit: MAX_FORM_BYTES }), handlePage);
+
+  // A ticket is a short key for one website host. The Browser asks for one
+  // before it loads a page, so the session token never reaches the website.
+  const ticketBody = express.text({ type: () => true, limit: '4kb' });
+  router.post('/ticket', pageLimiter, ticketBody, async (req, res) => {
+    let body = null;
+    try { body = JSON.parse(typeof req.body === 'string' ? req.body : ''); } catch { body = null; }
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ success: false, error: 'That request is not valid.' });
+    }
+    const sessionToken = String(body.token || '');
+    if (!getSession(sessionToken)) {
+      return res.status(401).json({ success: false, error: 'Your Browser session ended. Reload the page.' });
+    }
+    let host;
+    try {
+      const destination = await verifyDestination(String(body.url || ''));
+      host = destination.url.hostname.toLowerCase();
+    } catch (error) {
+      const status = error instanceof BrowserError ? error.status : 400;
+      return res.status(status).json({
+        success: false,
+        error: error instanceof BrowserError ? error.message : 'That website address is not valid.'
+      });
+    }
+    const ticket = issueTicket(sessionToken, host);
+    return res.json({ success: true, ticket, host, expiresIn: TICKET_TTL_MS });
+  });
+
+  // Website localStorage and sessionStorage changes for the signed-in account.
+  const storageBody = express.text({ type: () => true, limit: '3mb' });
+  router.post('/storage', pageLimiter, storageBody, (req, res) => {
+    let body = null;
+    try { body = JSON.parse(typeof req.body === 'string' ? req.body : ''); } catch { body = null; }
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ success: false, error: 'That request is not valid.' });
+    }
+    const session = getSession(String(body.token || ''));
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Your Browser session ended. Reload the page.' });
+    }
+    let origin = '';
+    try {
+      const parsed = new URL(String(body.origin || ''));
+      if (parsed.protocol === 'https:' && parsed.origin === String(body.origin)) origin = parsed.origin;
+    } catch {
+      origin = '';
+    }
+    if (!origin) {
+      return res.status(400).json({ success: false, error: 'That website origin is not valid.' });
+    }
+    const area = body.area === 'localStorage' ? 'local' : body.area === 'sessionStorage' ? 'session' : '';
+    if (!area) {
+      return res.status(400).json({ success: false, error: 'That storage type is not valid.' });
+    }
+    const ops = Array.isArray(body.ops) ? body.ops.slice(0, STORAGE_MAX_OPS) : [];
+    try {
+      applyStorageOps(session.uid, origin, area, ops);
+    } catch (error) {
+      return res.status(error instanceof BrowserError ? error.status : 400)
+        .json({ success: false, error: error instanceof BrowserError ? error.message : 'The website storage could not be saved.' });
+    }
+    return res.json({ success: true });
+  });
 
   router.use((_req, res) => res.status(404).json({ success: false, error: 'Not found.' }));
 
