@@ -1103,7 +1103,7 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
           "img-src https: data: blob:",
           "font-src https: data:",
           "media-src https: data: blob:",
-          "connect-src https:",
+          "connect-src * data: blob:",
           "form-action https:",
           "frame-src https:",
           "object-src 'none'",

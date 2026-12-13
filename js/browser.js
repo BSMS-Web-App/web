@@ -843,10 +843,13 @@
     });
   });
 
+  const appOrigin = (() => { try { return new URL(proxy).origin; } catch { return ''; } })();
   window.addEventListener('message', event => {
-    // The page frame is sandboxed with allow-same-origin, so its messages come
-    // from the proxy origin, not from an opaque origin.
-    if (event.origin !== new URL(proxy).origin) return;
+    if (appOrigin && event.origin !== appOrigin) return;
+    // Both the Browser page and every proxied page come from the proxy origin,
+    // so a message origin cannot tell them apart. Check the sending frame instead.
+    // The page frame is sandboxed with allow-same-origin, so its scripts fail
+    // instead of reaching the Browser page document.
     const tab = tabs.find(item => item.frame && item.frame.contentWindow === event.source);
     if (!tab || !event.data || typeof event.data !== 'object') return;
     const data = event.data;
