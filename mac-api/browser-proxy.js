@@ -1056,7 +1056,6 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
           const value = response.headers[name];
           if (value) res.setHeader(name, value);
         }
-        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'private, max-age=300');
         if (/image\/svg/i.test(type)) {
           res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
