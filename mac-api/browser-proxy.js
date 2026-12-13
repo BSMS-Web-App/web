@@ -720,7 +720,7 @@ var PROXY=window.location.origin+PAGE;
       clear:function(){store=Object.create(null);sync([{kind:"clear"}]);},
       key:function(index){var keys=Object.keys(store);return index>=0&&index<keys.length?keys[index]:null;}
     };
-    Object.defineProperty(api,"length",{get:function(){return Object.keys(store).length;}});
+    Object.defineProperty(api,"length",{configurable:true,get:function(){return Object.keys(store).length;}});
     return new Proxy(api,{
       get:function(target,property){
         if(property in target){var value=target[property];return typeof value==="function"?value.bind(target):value;}
