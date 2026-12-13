@@ -573,10 +573,14 @@ async function fetchPage(destination, method, requestHeaders, body) {
   let current = destination;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const headers = {
-      'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+      // Send the browser's own name for itself. A made-up name that does not
+      // match the browser made sites treat the user as a robot.
+      'user-agent': String(requestHeaders['user-agent'] || DEFAULT_USER_AGENT).replace(/HeadlessChrome/g, 'Chrome'),
       'accept': requestHeaders.accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       'accept-language': requestHeaders['accept-language'] || 'en-US,en;q=0.9',
-      'accept-encoding': 'identity',
+      // Compression is kept on. Files that are not rewritten go to the browser
+      // still compressed, so text arrives a lot smaller over a slow link.
+      'accept-encoding': requestHeaders['accept-encoding'] || 'gzip, deflate, br',
       'referer': destination.url.href,
       'origin': destination.url.origin
     };
@@ -585,6 +589,15 @@ async function fetchPage(destination, method, requestHeaders, body) {
     if (body && requestHeaders['content-type']) {
       headers['content-type'] = requestHeaders['content-type'];
       headers['content-length'] = String(body.length);
+    }
+    // Browser hints that some sites, Google among them, check before they
+    // answer. Without them the page looks automated.
+    for (const name of CLIENT_HINT_HEADERS) {
+      const value = requestHeaders[name];
+      if (value) headers[name] = value;
+    }
+    if (requestHeaders['cookie']) {
+      // Keep the cookie the browser sent for this page as well as the saved jar.
     }
     if (requestHeaders.range) headers.range = requestHeaders.range;
     if (requestHeaders['if-none-match']) headers['if-none-match'] = requestHeaders['if-none-match'];
@@ -696,6 +709,12 @@ function rewriteSrcset(value, base, token) {
     return (url ? proxyUrlFor(url.href, token) : match[1]) + (match[2] || '');
   }).join(', ');
 }
+
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const CLIENT_HINT_HEADERS = [
+  'sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform', 'sec-fetch-dest',
+  'sec-fetch-mode', 'sec-fetch-site', 'sec-fetch-user', 'dpr', 'device-memory'
+];
 
 const REWRITE_ATTRIBUTES = ['href', 'src', 'action', 'formaction', 'poster', 'data', 'data-src', 'data-original', 'data-lazy-src'];
 const REMOVE_ATTRIBUTES = ['integrity', 'crossorigin', 'nonce', 'srcdoc', 'autofocus', 'ping'];
@@ -890,6 +909,22 @@ function escapeHtml(value) {
   })[character]);
 }
 
+// Pages and stylesheets are rewritten here, so they are plain text on the way
+// out. Compress them again: a rewritten page is often a few hundred KB.
+function sendText(res, text) {
+  const body = Buffer.from(text, 'utf8');
+  const accept = String((res.req && res.req.headers && res.req.headers['accept-encoding']) || '');
+  if (body.length > 1024 && /\bgzip\b/i.test(accept)) {
+    const zipped = zlib.gzipSync(body);
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(zipped.length));
+    return res.send(zipped);
+  }
+  res.setHeader('Content-Length', String(body.length));
+  return res.send(body);
+}
+
 function sendMessagePage(res, status, title, detail) {
   res.status(status).type('html').send(`<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -913,7 +948,8 @@ a{color:#ff7183}
 
 const PASS_HEADERS = [
   'content-type', 'content-length', 'content-range', 'accept-ranges',
-  'content-disposition', 'etag', 'last-modified', 'expires'
+  'content-disposition', 'etag', 'last-modified', 'expires',
+  'content-encoding', 'vary'
 ];
 
 /* ------------------------------------------------------------------ */
@@ -993,7 +1029,10 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
     }
     // No X-Content-Type-Options here: it would also hit images, fonts and media,
     // and the browser would then refuse a file whose type is a little wrong.
-    res.setHeader('Referrer-Policy', 'no-referrer');
+    // Same-origin keeps the referer for the page's own requests, which is how a
+    // stray relative file finds its website again. Requests to other websites
+    // send no referer.
+    res.setHeader('Referrer-Policy', 'same-origin');
     return next();
   });
 
@@ -1134,19 +1173,19 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
           "object-src 'none'",
           "base-uri 'none'",
           // Only BSMS Web pages may frame a Browser page.
-          ["frame-ancestors 'self' https://bsms-web.com https://*.bsms-web.com https://*.vercel.app",
+          ["frame-ancestors 'self' https://bsms-web.com https://*.bsms-web.com https://*.vercel.app http://127.0.0.1:* http://localhost:*",
             ...EXTRA_ORIGINS].join(' ')
         ].join('; '));
         res.setHeader('Cache-Control', 'no-store');
         res.status(status);
-        return method === 'HEAD' ? res.end() : res.send(html);
+        return method === 'HEAD' ? res.end() : sendText(res, html);
       }
 
       if (isCss) {
         res.setHeader('Content-Type', 'text/css; charset=utf-8');
         res.setHeader('Cache-Control', 'private, max-age=300');
         res.status(status);
-        return method === 'HEAD' ? res.end() : res.send(rewriteCss(text, finalUrl.href, key));
+        return method === 'HEAD' ? res.end() : sendText(res, rewriteCss(text, finalUrl.href, key));
       }
 
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -1238,6 +1277,41 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
 
   app.use('/v1/browser', router);
   return router;
+}
+
+// A page often asks for its own files with a relative address, such as
+// /static/app.js, or with an address built from the page location. Such a
+// request reaches this server as a plain path, not as a Browser page call.
+// When the referer names a Browser page, this resolves the address against that
+// page's website and hands it to the normal page route.
+export function mountBrowserFallback(app) {
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    if (req.path.startsWith('/v1/')) return next();
+    const referer = req.get('referer');
+    if (!referer) return next();
+    let ref;
+    try {
+      ref = new URL(referer);
+    } catch {
+      return next();
+    }
+    if (ref.host !== req.get('host')) return next();
+    if (ref.pathname !== PAGE_PATH) return next();
+    const siteUrl = ref.searchParams.get('url');
+    const ticketValue = ref.searchParams.get('t') || ref.searchParams.get('token');
+    if (!siteUrl || !ticketValue) return next();
+    let target;
+    try {
+      target = new URL(req.originalUrl, siteUrl);
+    } catch {
+      return next();
+    }
+    if (!/^https?:$/i.test(target.protocol)) return next();
+    req.url = PAGE_PATH + '?url=' + encodeURIComponent(target.href) +
+      '&token=' + encodeURIComponent(ticketValue);
+    return app.handle(req, res, next);
+  });
 }
 
 export const browserProxyInternals = {

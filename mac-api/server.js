@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { mountBrowserProxy } from './browser-proxy.js';
+import { mountBrowserProxy, mountBrowserFallback } from './browser-proxy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1331,6 +1331,9 @@ async function loadDatabase() {
 await loadDatabase();
 rebuildSessionIndex();
 rebuildMessageKeyIndex();
+// Relative file requests from Browser pages. Registered last, so every real
+// route answers first.
+mountBrowserFallback(app);
 app.listen(PORT, HOST, () => {
   console.log('[BSMS Web Mac API] Listening on http://' + HOST + ':' + PORT);
   console.log('[BSMS Web Mac API] JSON snapshot: ' + DATA_FILE);

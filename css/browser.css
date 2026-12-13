@@ -339,7 +339,50 @@ button, input, a { font: inherit; }
   border: 0;
   background: #fff;
 }
-.tab-frame[hidden], .tab-home[hidden], .tab-blocked[hidden], .modal-overlay[hidden], .exit-fullscreen-button[hidden], .signin-link[hidden], .home-history .history-empty[hidden] { display: none; }
+.tab-frame[hidden], .tab-home[hidden], .tab-blocked[hidden], .modal-overlay[hidden], .exit-fullscreen-button[hidden], .signin-link[hidden], .home-history .history-empty[hidden], .page-loader[hidden] { display: none; }
+
+/* Page loading indicator, one per tab */
+.page-loader {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: linear-gradient(180deg, rgba(5,5,7,.94), rgba(5,5,7,.74));
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: opacity .22s ease, transform .22s ease;
+}
+.page-loader.is-loading { opacity: 1; transform: translateY(0); }
+.page-loader.is-done { opacity: 0; transform: translateY(-6px); }
+.page-loader-track {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255,255,255,.16);
+}
+.page-loader-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--reader-red);
+  box-shadow: 0 0 12px var(--reader-red-glow);
+  transition: width .22s ease;
+}
+.page-loader-text {
+  color: var(--reader-muted);
+  font: 700 10px/1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.page-loader.is-done .page-loader-text { color: var(--reader-text); }
 
 /* New tab page */
 .tab-home {

@@ -12,6 +12,7 @@
   const MAX_TABS = 12;
   const MAX_HISTORY = 200;
   const MAX_BOOKMARKS = 40;
+  const LOADING_SAFETY_MS = 30000;
 
   const shell = $('browserShell');
   const tabList = $('tabList');
@@ -22,6 +23,7 @@
   const bookmarksBar = $('bookmarksBar');
   const toast = $('toast');
   const frameTemplate = $('frameTemplate');
+  const loaderTemplate = $('loaderTemplate');
   const homeTemplate = $('homeTemplate');
   const blockedTemplate = $('blockedTemplate');
 
@@ -215,11 +217,16 @@
     const home = homeTemplate.content.firstElementChild.cloneNode(true);
     const blocked = blockedTemplate.content.firstElementChild.cloneNode(true);
     blocked.hidden = true;
-    view.append(home, blocked);
+    const loader = loaderTemplate.content.firstElementChild.cloneNode(true);
+    view.append(home, blocked, loader);
     tabViews.append(view);
     tab.view = view;
     tab.home = home;
     tab.blockedView = blocked;
+    tab.loader = loader;
+    tab.loaderBar = loader.querySelector('.page-loader-bar');
+    tab.loading = false;
+    tab.progress = 0;
 
     if (url) {
       tab.url = url;
@@ -235,9 +242,61 @@
   function frameFor(tab) {
     if (tab.frame) return tab.frame;
     const frame = frameTemplate.content.firstElementChild.cloneNode(true);
+    // Every tab has its own frame, so every frame finishes its own loading bar.
+    frame.addEventListener('load', () => finishLoading(tab));
     tab.view.append(frame);
     tab.frame = frame;
     return frame;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Page loading indicator                                            */
+  /* ---------------------------------------------------------------- */
+
+  function paintLoader(tab) {
+    if (tab.loaderBar) tab.loaderBar.style.width = tab.progress.toFixed(1) + '%';
+  }
+
+  function clearLoadingTimers(tab) {
+    clearInterval(tab.creepTimer);
+    clearTimeout(tab.safetyTimer);
+    clearTimeout(tab.fadeTimer);
+    tab.creepTimer = null;
+    tab.safetyTimer = null;
+    tab.fadeTimer = null;
+  }
+
+  function startLoading(tab) {
+    if (!tab.loader) return;
+    clearLoadingTimers(tab);
+    tab.loading = true;
+    tab.progress = 8;
+    tab.loader.hidden = false;
+    tab.loader.classList.remove('is-done');
+    tab.loader.classList.add('is-loading');
+    paintLoader(tab);
+    // A page can take a long time, so the bar walks towards 90% and waits there.
+    tab.creepTimer = setInterval(() => {
+      tab.progress = Math.min(90, tab.progress + Math.max(0.6, (90 - tab.progress) * 0.06));
+      paintLoader(tab);
+    }, 220);
+    tab.safetyTimer = setTimeout(() => finishLoading(tab), LOADING_SAFETY_MS);
+  }
+
+  function finishLoading(tab) {
+    if (!tab.loader || !tab.loading) return;
+    tab.loading = false;
+    clearLoadingTimers(tab);
+    tab.progress = 100;
+    paintLoader(tab);
+    tab.loader.classList.add('is-done');
+    tab.fadeTimer = setTimeout(() => {
+      tab.loader.hidden = true;
+      tab.loader.classList.remove('is-loading', 'is-done');
+      tab.progress = 0;
+      paintLoader(tab);
+      tab.fadeTimer = null;
+    }, 420);
   }
 
   function updateTabLabel(tab) {
@@ -315,6 +374,7 @@
     for (const key of Array.from(tickets.keys())) {
       if (key.startsWith(tab.id + '|')) tickets.delete(key);
     }
+    clearLoadingTimers(tab);
     if (tab.view) tab.view.remove();
     if (tab.tabItem) tab.tabItem.remove();
     tabs.splice(index, 1);
@@ -361,6 +421,7 @@
     tab.home.hidden = true;
     tab.blockedView.hidden = true;
     frame.hidden = false;
+    startLoading(tab);
     frame.src = pageUrl.href;
 
     if (record === 'push') {
@@ -384,6 +445,7 @@
   }
 
   function showBlocked(tab, address, addToHistory = true) {
+    finishLoading(tab);
     tab.url = address;
     tab.title = titleFor(address);
     tab.blocked = true;
