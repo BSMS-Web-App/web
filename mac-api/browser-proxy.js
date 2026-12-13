@@ -579,8 +579,10 @@ async function fetchPage(destination, method, requestHeaders, body) {
       'accept': requestHeaders.accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       'accept-language': requestHeaders['accept-language'] || 'en-US,en;q=0.9',
       // Compression is kept on. Files that are not rewritten go to the browser
-      // still compressed, so text arrives a lot smaller over a slow link.
-      'accept-encoding': requestHeaders['accept-encoding'] || 'gzip, deflate, br',
+      // still compressed, so text arrives a lot smaller over a slow link. Only
+      // ask for what this server can read: a page must be decoded to be
+      // rewritten, and an unknown coding would arrive as garbage.
+      'accept-encoding': writableEncodings(requestHeaders['accept-encoding']),
       'referer': destination.url.href,
       'origin': destination.url.origin
     };
@@ -648,12 +650,29 @@ function readBody(response, limit) {
   });
 }
 
+const READABLE_ENCODINGS = ['gzip', 'deflate', 'br'].concat(
+  typeof zlib.zstdDecompressSync === 'function' ? ['zstd'] : []
+);
+
+// Ask upstream only for codings this server can decode.
+function writableEncodings(requested) {
+  const wanted = String(requested || '')
+    .split(',')
+    .map(part => part.trim().split(';')[0].toLowerCase())
+    .filter(token => READABLE_ENCODINGS.includes(token));
+  return wanted.length ? wanted.join(', ') : 'gzip, deflate, br';
+}
+
 function decodeBody(buffer, encoding) {
   const type = String(encoding || '').toLowerCase();
   try {
     if (type === 'gzip' || type === 'x-gzip') return zlib.gunzipSync(buffer);
     if (type === 'deflate') return zlib.inflateSync(buffer);
     if (type === 'br') return zlib.brotliDecompressSync(buffer);
+    if (type === 'zstd' && typeof zlib.zstdDecompressSync === 'function') {
+      return zlib.zstdDecompressSync(buffer);
+    }
+    if (type && !READABLE_ENCODINGS.includes(type)) return null;
   } catch {
     return null;
   }
