@@ -1111,18 +1111,26 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
       if (isHtml) {
         const html = rewriteHtml(text, finalUrl.href, key, storedStorage(session.uid, finalUrl.origin));
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        // The iframe is sandboxed, so the page has an opaque origin and 'self'
-        // matches nothing. Name the allowed sources instead.
+        // The iframe is sandboxed, so 'self' matches nothing. Name the sources
+        // instead. The page's own files come back from this API, which can be
+        // https in production and http on a local machine, so add that address
+        // exactly as the browser sees it.
+        const apiHost = String(req.get('host') || '').replace(/[^a-zA-Z0-9.:\-\[\]]/g, '');
+        const apiScheme = String(req.protocol || 'http').replace(/[^a-z]/gi, '') || 'http';
+        const apiOrigin = apiHost ? `${apiScheme}://${apiHost}` : 'https:';
+        // Plain http is listed too. A local API serves pages over http, and
+        // scripts add image addresses at run time that cannot be rewritten.
+        // Over https the browser blocks those as mixed content anyway.
         res.setHeader('Content-Security-Policy', [
-          "default-src https: data: blob:",
-          "script-src https: 'unsafe-inline' 'unsafe-eval' data: blob:",
-          "style-src https: 'unsafe-inline'",
-          "img-src https: data: blob:",
-          "font-src https: data:",
-          "media-src https: data: blob:",
-          "connect-src * data: blob:",
-          "form-action https:",
-          "frame-src https:",
+          `default-src ${apiOrigin} https: http: data: blob:`,
+          `script-src ${apiOrigin} https: http: 'unsafe-inline' 'unsafe-eval' data: blob:`,
+          `style-src ${apiOrigin} https: http: 'unsafe-inline'`,
+          `img-src ${apiOrigin} https: http: data: blob:`,
+          `font-src ${apiOrigin} https: http: data:`,
+          `media-src ${apiOrigin} https: http: data: blob:`,
+          `connect-src ${apiOrigin} * data: blob:`,
+          `form-action ${apiOrigin} https: http:`,
+          `frame-src ${apiOrigin} https: http:`,
           "object-src 'none'",
           "base-uri 'none'",
           // Only BSMS Web pages may frame a Browser page.
