@@ -14,6 +14,12 @@
   // cannot read the account data kept here.
   const SCRAMJET_URL = proxy + '/sj/';
   const STORAGE_URL = proxy + '/v1/browser/storage';
+  const USAGE_URL = proxy + '/v1/browser/usage';
+  const STREAM_TICKET_URL = proxy + '/v1/browser/stream-ticket';
+  // The data limit, in bytes. 0 means the server did not say.
+  let dailyLimitBytes = 0;
+  // How often the Usage button asks the server for the latest count.
+  const USAGE_REFRESH_MS = 60 * 1000;
 
   const MAX_TABS = 12;
   const MAX_HISTORY = 200;
@@ -29,7 +35,10 @@
   const bookmarksBar = $('bookmarksBar');
   const toast = $('toast');
   const frameTemplate = $('frameTemplate');
-  const loaderTemplate = $('loaderTemplate');
+  // One loading bar for the whole window, above the page frame. Each tab keeps
+  // its own progress, and the bar shows the tab the user is looking at.
+  const pageLoader = $('pageLoader');
+  const pageLoaderBar = pageLoader ? pageLoader.querySelector('.page-loader-bar') : null;
   const homeTemplate = $('homeTemplate');
   const blockedTemplate = $('blockedTemplate');
 
@@ -37,20 +46,26 @@
   const KEYS = {
     state: 'bsms_browser_state:' + owner,
     bookmarks: 'bsms_browser_bookmarks:' + owner,
-    history: 'bsms_browser_history:' + owner
+    history: 'bsms_browser_history:' + owner,
+    settings: 'bsms_browser_settings:' + owner
   };
 
   let sessionToken = null;
   let sessionPromise = null;
+  let streamTicket = '';
   let tabs = [];
   let activeId = null;
   let tabSeq = 0;
   let bookmarks = readJson(KEYS.bookmarks, []);
   let history = readJson(KEYS.history, []);
+  let settings = Object.assign({ bookmarksBar: true }, readJson(KEYS.settings, {}));
   let saveTimer = null;
   let toastTimer = null;
   let storageTimer = null;
   let cssFullscreen = false;
+  let usage = null;
+  let usageTimer = null;
+  let usageBusy = false;
   const tickets = new Map();
   const pendingStorage = new Map();
 
@@ -128,6 +143,15 @@
     } catch { return 'New tab'; }
   }
 
+  // An icon comes back through the API, so a website never hears from this page
+  // directly. The bytes count towards the daily data, like any page file.
+  function iconUrlFor(address) {
+    if (!proxy || !address) return '';
+    let href = proxy + '/v1/browser/page?url=' + encodeURIComponent(address);
+    if (sessionToken) href += '&token=' + encodeURIComponent(sessionToken);
+    return href;
+  }
+
   function shortUrl(address) {
     try {
       const url = new URL(address);
@@ -197,6 +221,21 @@
     } catch { return ''; }
   }
 
+  // The frame address for the connection server carries a ticket that names the
+  // account. The server counts the bytes it sends over that connection.
+  async function getStreamTicket() {
+    if (streamTicket) return streamTicket;
+    try {
+      const token = await ensureSession();
+      const answer = await postJson(STREAM_TICKET_URL, { token });
+      if (answer.ok && answer.result && answer.result.ticket) {
+        streamTicket = answer.result.ticket;
+        if (answer.result.usage) { usage = answer.result.usage; paintUsage(); }
+      }
+    } catch {}
+    return streamTicket;
+  }
+
   /* ---------------------------------------------------------------- */
   /* Tabs                                                              */
   /* ---------------------------------------------------------------- */
@@ -210,6 +249,7 @@
       nonce: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2),
       url: '',
       title: 'New tab',
+      icon: '',
       history: [],
       index: -1,
       frame: null,
@@ -224,14 +264,13 @@
     const home = homeTemplate.content.firstElementChild.cloneNode(true);
     const blocked = blockedTemplate.content.firstElementChild.cloneNode(true);
     blocked.hidden = true;
-    const loader = loaderTemplate.content.firstElementChild.cloneNode(true);
-    view.append(home, blocked, loader);
+    view.append(home, blocked);
     tabViews.append(view);
     tab.view = view;
     tab.home = home;
     tab.blockedView = blocked;
-    tab.loader = loader;
-    tab.loaderBar = loader.querySelector('.page-loader-bar');
+    tab.loader = pageLoader;
+    tab.loaderBar = pageLoaderBar;
     tab.loading = false;
     tab.progress = 0;
 
@@ -275,7 +314,21 @@
   function paintLoader(tab) {
     // The width is a hint, not a byte count. A site does not tell us how much
     // of it is left, so no number is shown next to the bar.
-    if (tab.loaderBar) tab.loaderBar.style.width = tab.progress.toFixed(1) + '%';
+    if (!pageLoader) return;
+    if (tab && tab.id !== activeId) return;
+    const progress = tab ? tab.progress : 0;
+    if (pageLoaderBar) pageLoaderBar.style.width = progress.toFixed(1) + '%';
+    pageLoader.setAttribute('aria-valuenow', String(Math.round(progress)));
+  }
+
+  // The bar follows the active tab, so switching tabs cannot leave it running
+  // for a page the user is not looking at.
+  function syncLoader() {
+    if (!pageLoader) return;
+    const tab = tabById(activeId);
+    pageLoader.classList.toggle('is-loading', Boolean(tab && tab.loading));
+    pageLoader.classList.toggle('is-done', Boolean(tab && !tab.loading && tab.progress >= 100));
+    paintLoader(tab);
   }
 
   function clearLoadingTimers(tab) {
@@ -295,10 +348,7 @@
     clearLoadingTimers(tab);
     tab.loading = true;
     tab.progress = 8;
-    tab.loader.hidden = false;
-    tab.loader.classList.remove('is-done');
-    tab.loader.classList.add('is-loading');
-    paintLoader(tab);
+    if (tab.id === activeId) syncLoader();
     // A page can take a long time, so the bar walks towards 90% and waits there.
     tab.creepTimer = setInterval(() => {
       tab.progress = Math.min(90, tab.progress + Math.max(0.6, (90 - tab.progress) * 0.06));
@@ -315,22 +365,42 @@
     tab.loading = false;
     clearLoadingTimers(tab);
     tab.progress = 100;
-    paintLoader(tab);
-    tab.loader.classList.add('is-done');
+    if (tab.id === activeId) syncLoader();
     tab.fadeTimer = setTimeout(() => {
-      tab.loader.hidden = true;
-      tab.loader.classList.remove('is-loading', 'is-done');
       tab.progress = 0;
-      paintLoader(tab);
+      if (tab.id === activeId) syncLoader();
       tab.fadeTimer = null;
     }, 420);
   }
 
   function updateTabLabel(tab) {
-    if (tab.tabItem) {
-      const title = tab.tabItem.querySelector('.tab-title');
-      if (title) title.textContent = tab.title;
-    }
+    if (!tab.tabItem) return;
+    const title = tab.tabItem.querySelector('.tab-title');
+    if (title) title.textContent = tab.title;
+    paintTabIcon(tab);
+  }
+
+  // The tab shows the site's own icon. The icon comes back through the API, so
+  // the website never sees the visitor directly. With no icon, a dot shows.
+  function paintTabIcon(tab) {
+    const box = tab.tabItem && tab.tabItem.querySelector('.tab-favicon');
+    if (!box) return;
+    const dot = () => {
+      const mark = document.createElement('span');
+      mark.className = 'tab-mark';
+      return mark;
+    };
+    box.replaceChildren();
+    if (!tab.icon) { box.append(dot()); return; }
+    const img = document.createElement('img');
+    img.alt = '';
+    img.src = tab.icon;
+    img.addEventListener('error', () => {
+      if (img.parentNode !== box) return;
+      tab.icon = '';
+      box.replaceChildren(dot());
+    }, { once: true });
+    box.append(img);
   }
 
   function renderTabBar() {
@@ -343,8 +413,18 @@
       item.tabIndex = 0;
 
       const mark = document.createElement('span');
-      mark.className = 'tab-mark';
+      mark.className = 'tab-favicon';
       mark.setAttribute('aria-hidden', 'true');
+      if (tab.icon) {
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = tab.icon;
+        mark.append(img);
+      } else {
+        const dot = document.createElement('span');
+        dot.className = 'tab-mark';
+        mark.append(dot);
+      }
 
       const title = document.createElement('span');
       title.className = 'tab-title';
@@ -381,6 +461,12 @@
       if (item.view) item.view.classList.toggle('is-active', item.id === id);
     }
     syncTabBarState();
+    // A narrow window scrolls the tab row, so the chosen tab is brought into
+    // view. Without this, a new tab can open out of sight.
+    if (tab.tabItem && tab.tabItem.scrollIntoView) {
+      try { tab.tabItem.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch {}
+    }
+    syncLoader();
     renderAddress(tab.url || '');
     updateChrome();
 
@@ -431,16 +517,29 @@
       return;
     }
 
+    // The data limit stops a new page the same way on both engines.
+    if (usage && usage.over) {
+      showLimit(tab, normalized, record !== 'none');
+      return;
+    }
+
     const frame = frameFor(tab);
     let pageUrl;
     if (USE_SCRAMJET) {
       // The Scramjet engine loads the site on its own address inside the tab,
-      // so sites that talk to their own servers work.
+      // so sites that talk to its own servers work.
       pageUrl = new URL(SCRAMJET_URL, window.location.href);
       pageUrl.searchParams.set('url', normalized);
       // The frame must echo this value back, so only the host page can change
       // the address bar and the loading bar.
       pageUrl.searchParams.set('nonce', tab.nonce);
+      // The account rides on this address and on every page ticket, so every
+      // byte the frame receives counts for it.
+      await ensureSession();
+      const pageTicket = await getTicket(tab, normalized);
+      if (pageTicket) pageUrl.searchParams.set('t', pageTicket);
+      const stream = await getStreamTicket();
+      if (stream) pageUrl.searchParams.set('acct', stream);
     } else {
       await ensureSession();
       const ticket = await getTicket(tab, normalized);
@@ -453,6 +552,7 @@
 
     tab.url = normalized;
     tab.title = titleFor(normalized);
+    tab.icon = '';
     tab.blocked = false;
     tab.loaded = true;
     tab.home.hidden = true;
@@ -477,7 +577,7 @@
       renderAddress(normalized);
       updateChrome();
     }
-    recordVisit(normalized);
+    recordVisit(normalized, tab.title);
     scheduleSave();
   }
 
@@ -485,6 +585,7 @@
     finishLoading(tab);
     tab.url = address;
     tab.title = titleFor(address);
+    tab.icon = '';
     tab.blocked = true;
     tab.loaded = false;
     if (tab.frame) {
@@ -526,6 +627,7 @@
 
     tab.url = normalized;
     tab.title = titleFor(normalized);
+    tab.icon = '';
     tab.loaded = true;
     tab.blocked = false;
 
@@ -542,7 +644,7 @@
       renderAddress(normalized);
       updateChrome();
     }
-    recordVisit(normalized);
+    recordVisit(normalized, tab.title);
     scheduleSave();
   }
 
@@ -657,46 +759,144 @@
   /* History and bookmarks                                             */
   /* ---------------------------------------------------------------- */
 
-  function recordVisit(url) {
+  // The site's own title is used when the frame knows it, so the history list
+  // reads like the pages themselves.
+  function recordVisit(url, title) {
     if (!url || isBsmsWebAddress(url)) return;
+    const name = typeof title === 'string' && title.trim() ? title.trim().slice(0, 90) : '';
+    const newest = history[0];
+    if (newest && newest.url === url) {
+      if (name && newest.title !== name) {
+        newest.title = name;
+        writeJson(KEYS.history, history);
+      }
+      return;
+    }
     history = history.filter(item => item && item.url !== url);
-    history.unshift({ url, title: titleFor(url), at: Date.now() });
+    history.unshift({ url, title: name || titleFor(url), at: Date.now() });
     if (history.length > MAX_HISTORY) history = history.slice(0, MAX_HISTORY);
     writeJson(KEYS.history, history);
-    const tab = activeTab();
-    if (tab && !tab.url) fillHome(tab);
   }
 
+  // The new tab page shows the pages the user saved with the star.
   function fillHome(tab) {
     if (!tab || !tab.home) return;
-    const list = tab.home.querySelector('.history-list');
-    const empty = tab.home.querySelector('.history-empty');
-    if (!list || !empty) return;
-    list.replaceChildren();
-    const items = history.slice(0, 12);
-    empty.hidden = items.length > 0;
-    for (const entry of items) {
+    const grid = tab.home.querySelector('.favorite-grid');
+    const empty = tab.home.querySelector('.favorite-empty');
+    if (!grid) return;
+    grid.replaceChildren();
+    if (empty) empty.hidden = bookmarks.length > 0;
+    for (const bookmark of bookmarks) grid.append(favoriteTile(bookmark));
+  }
+
+  function favoriteTile(bookmark) {
+    const tile = document.createElement('div');
+    tile.className = 'favorite-tile';
+
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'favorite-open';
+    open.dataset.url = bookmark.url;
+    open.title = bookmark.url;
+
+    const icon = document.createElement('span');
+    icon.className = 'favorite-icon';
+    if (bookmark.icon) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = bookmark.icon;
+      img.addEventListener('error', () => img.remove(), { once: true });
+      icon.append(img);
+    }
+
+    const name = document.createElement('span');
+    name.className = 'favorite-name';
+    name.textContent = bookmark.title || titleFor(bookmark.url);
+    open.append(icon, name);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'favorite-remove';
+    remove.dataset.removeBookmark = bookmark.url;
+    remove.setAttribute('aria-label', 'Remove saved page');
+    remove.title = 'Remove';
+    remove.innerHTML = '&times;';
+
+    tile.append(open, remove);
+    return tile;
+  }
+
+  function refreshHomes() {
+    for (const tab of tabs) fillHome(tab);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* History window                                                    */
+  /* ---------------------------------------------------------------- */
+
+  const historyModal = $('historyModal');
+
+  function whenText(at) {
+    const date = new Date(Number(at) || 0);
+    if (!at || Number.isNaN(date.getTime())) return '';
+    try {
+      if (date.toDateString() === new Date().toDateString()) {
+        return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      }
+      return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    } catch { return ''; }
+  }
+
+  function renderHistory() {
+    const rows = $('historyRows');
+    if (!rows) return;
+    rows.replaceChildren();
+    const summary = $('historySummary');
+    if (summary) {
+      summary.textContent = history.length
+        ? history.length + (history.length === 1 ? ' page visited.' : ' pages visited.')
+        : 'No pages yet. Pages you open show up here.';
+    }
+    const clear = $('clearHistoryButton');
+    if (clear) clear.disabled = history.length === 0;
+
+    for (const entry of history) {
       const row = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'history-item';
       button.dataset.url = entry.url;
+      button.title = entry.url;
       const name = document.createElement('span');
       name.className = 'history-title';
       name.textContent = entry.title || titleFor(entry.url);
       const where = document.createElement('span');
       where.className = 'history-url';
       where.textContent = shortUrl(entry.url);
-      button.append(name, where);
+      const when = document.createElement('span');
+      when.className = 'history-time';
+      when.textContent = whenText(entry.at);
+      button.append(name, where, when);
       row.append(button);
-      list.append(row);
+      rows.append(row);
     }
+  }
+
+  function openHistoryModal() {
+    renderHistory();
+    historyModal.hidden = false;
+    $('historyButton').setAttribute('aria-expanded', 'true');
+  }
+
+  function closeHistoryModal() {
+    historyModal.hidden = true;
+    $('historyButton').setAttribute('aria-expanded', 'false');
   }
 
   function clearHistory() {
     history = [];
     writeJson(KEYS.history, history);
-    for (const tab of tabs) fillHome(tab);
+    renderHistory();
     notify('History cleared.');
   }
 
@@ -711,9 +911,15 @@
     button.title = saved ? 'Remove bookmark' : 'Bookmark this page';
   }
 
+  // The user picks in Settings whether the bookmark bar shows at all.
+  function applySettings() {
+    bookmarksBar.hidden = !settings.bookmarksBar || bookmarks.length === 0;
+    const toggle = $('bookmarksBarToggle');
+    if (toggle) toggle.checked = Boolean(settings.bookmarksBar);
+  }
+
   function renderBookmarks() {
     bookmarksBar.replaceChildren();
-    bookmarksBar.hidden = bookmarks.length === 0;
     for (const bookmark of bookmarks) {
       const chip = document.createElement('div');
       chip.className = 'bookmark';
@@ -733,25 +939,67 @@
       chip.append(open, remove);
       bookmarksBar.append(chip);
     }
+    applySettings();
+    refreshHomes();
+  }
+
+  // The star saves the page to the new tab page. The user sets the name there,
+  // so a saved page reads as the user wants it to.
+  const bookmarkModal = $('bookmarkModal');
+  let bookmarkTarget = null;
+
+  function openBookmarkModal(tab) {
+    bookmarkTarget = tab;
+    const field = $('bookmarkName');
+    const fallback = titleFor(tab.url);
+    if (field) field.value = tab.title && tab.title !== 'New tab' ? tab.title.slice(0, 40) : fallback;
+    const where = $('bookmarkAddress');
+    if (where) where.textContent = shortUrl(tab.url);
+    bookmarkModal.hidden = false;
+    if (field) { field.focus(); field.select(); }
+  }
+
+  function closeBookmarkModal() {
+    bookmarkModal.hidden = true;
+    bookmarkTarget = null;
+  }
+
+  function saveBookmark() {
+    const tab = bookmarkTarget;
+    if (!tab || !tab.url) { closeBookmarkModal(); return; }
+    const field = $('bookmarkName');
+    const typed = field ? field.value.trim().slice(0, 40) : '';
+    bookmarks = bookmarks.filter(item => item.url !== tab.url);
+    bookmarks.unshift({
+      url: tab.url,
+      title: typed || titleFor(tab.url),
+      icon: tab.icon || '',
+      at: Date.now()
+    });
+    if (bookmarks.length > MAX_BOOKMARKS) bookmarks = bookmarks.slice(0, MAX_BOOKMARKS);
+    writeJson(KEYS.bookmarks, bookmarks);
+    renderBookmarks();
+    updateBookmarkButton();
+    closeBookmarkModal();
+    notify('Saved to your new tab page.');
   }
 
   function toggleBookmark() {
     const tab = activeTab();
     if (!tab || !tab.url) {
-      notify('Open a website before saving a bookmark.');
+      notify('Open a website before saving a page.');
       return;
     }
     const existing = bookmarks.findIndex(item => item.url === tab.url);
     if (existing >= 0) {
       bookmarks.splice(existing, 1);
-    } else {
-      bookmarks.unshift({ url: tab.url, title: titleFor(tab.url) });
-      if (bookmarks.length > MAX_BOOKMARKS) bookmarks = bookmarks.slice(0, MAX_BOOKMARKS);
+      writeJson(KEYS.bookmarks, bookmarks);
+      renderBookmarks();
+      updateBookmarkButton();
+      notify('Removed from your new tab page.');
+      return;
     }
-    writeJson(KEYS.bookmarks, bookmarks);
-    renderBookmarks();
-    updateBookmarkButton();
-    notify(existing >= 0 ? 'Bookmark removed.' : 'Bookmark saved.');
+    openBookmarkModal(tab);
   }
 
   /* ---------------------------------------------------------------- */
@@ -910,6 +1158,14 @@
   });
 
   tabViews.addEventListener('click', event => {
+    const remove = event.target.closest('[data-remove-bookmark]');
+    if (remove) {
+      bookmarks = bookmarks.filter(item => item.url !== remove.dataset.removeBookmark);
+      writeJson(KEYS.bookmarks, bookmarks);
+      renderBookmarks();
+      updateBookmarkButton();
+      return;
+    }
     const shortcut = event.target.closest('[data-url]');
     if (shortcut) {
       const tab = activeTab();
@@ -918,9 +1174,16 @@
         notify(error.message);
         if (/sign in/i.test(error.message)) showSignin();
       });
-      return;
     }
-    if (event.target.closest('[data-clear-history]')) clearHistory();
+  });
+
+  tabViews.addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    const shortcut = event.target.closest('[data-url]');
+    if (!shortcut) return;
+    event.preventDefault();
+    const tab = activeTab();
+    if (tab) navigate(tab, shortcut.dataset.url).catch(error => notify(error.message));
   });
 
   bookmarksBar.addEventListener('click', event => {
@@ -964,6 +1227,12 @@
       try { showBlocked(tab, normalizeAddress(data.url), true); } catch {}
       return;
     }
+    // The connection server ended the data because the daily limit is used up.
+    if (data.type === 'bsms-browser-limit' && tab.url) {
+      refreshUsage();
+      showLimit(tab, tab.url, false);
+      return;
+    }
     if (data.nonce && data.nonce !== tab.nonce) return;
     if (data.type === 'bsms-browser-progress') {
       if (data.state === 'start') startLoading(tab);
@@ -971,6 +1240,17 @@
       // yet: a real load owns the bar until it ends.
       else if (data.state === 'navigate' && !tab.loading) startLoading(tab, true);
       else if (data.state === 'done') finishLoading(tab);
+      return;
+    }
+    // The site's own title and icon, sent by the frame once it knows them.
+    if (data.type === 'bsms-browser-meta') {
+      const name = typeof data.title === 'string' ? data.title.trim().slice(0, 90) : '';
+      tab.title = name || titleFor(tab.url || (typeof data.url === 'string' ? data.url : ''));
+      if (typeof data.icon === 'string' && /^https?:\/\//i.test(data.icon)) tab.icon = iconUrlFor(data.icon);
+      updateTabLabel(tab);
+      if (tab.id === activeId) updateBookmarkButton();
+      if (tab.url) recordVisit(tab.url, tab.title);
+      if (tab.home && !tab.home.hidden) fillHome(tab);
       return;
     }
     if (data.type !== 'bsms-browser-location' || typeof data.url !== 'string') return;
@@ -1037,16 +1317,171 @@
     else if (key === 'r') { event.preventDefault(); reloadTab(); }
   });
 
+  // The screen a tab shows when its daily data is used up. It replaces the
+  // website in that tab, so no further bytes are requested for it.
+  function showLimit(tab, address, record) {
+    clearLoadingTimers(tab);
+    if (tab.loading) finishLoading(tab);
+    if (USE_SCRAMJET && tab.frame) tab.frame.hidden = true;
+    else if (tab.blockedView) tab.blockedView.hidden = true;
+    if (!tab.limitView) {
+      const view = document.createElement('div');
+      view.className = 'tab-limit empty-state';
+      view.hidden = true;
+      view.innerHTML = '<div class="limit-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/></svg></div>' +
+        '<h1>Your data for today is used up.</h1>' +
+        '<p class="empty-description">BSMS Web Browser gives you a set amount of data each day. It starts again at midnight Eastern time, which is <strong class="limit-reset"></strong>.</p>' +
+        '<p class="limit-note">The data you already loaded stays in your other tabs.</p>' +
+        '<button class="limit-usage-button" type="button">See your usage</button>';
+      tab.view.insertBefore(view, tab.view.firstChild);
+      tab.limitView = view;
+      view.querySelector('.limit-usage-button').addEventListener('click', openUsageModal);
+    }
+    const reset = tab.limitView.querySelector('.limit-reset');
+    if (reset) reset.textContent = usage ? formatResetOnly(usage.resetsAt) : 'midnight';
+    tab.limitView.hidden = false;
+    tab.title = 'Data limit reached';
+    tab.icon = '';
+    tab.url = address;
+    tab.blocked = true;
+    tab.loaded = true;
+    tab.home.hidden = true;
+    updateTabLabel(tab);
+    if (tab.id === activeId) renderAddress(address);
+    if (record) {
+      tab.history = tab.history.slice(0, tab.index + 1);
+      if (tab.history[tab.history.length - 1] !== address) tab.history.push(address);
+      tab.index = tab.history.length - 1;
+    }
+    scheduleSave();
+    refreshUsage();
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Daily data usage                                                  */
+  /* ---------------------------------------------------------------- */
+
+  function formatBytes(bytes) {
+    const value = Number(bytes) || 0;
+    if (value >= 1024 * 1024 * 1024) return (value / (1024 * 1024 * 1024)).toFixed(2).replace(/\.?0+$/, '') + ' GB';
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MB';
+    if (value >= 1024) return Math.round(value / 1024) + ' KB';
+    return Math.round(value) + ' B';
+  }
+
+  function formatResetOnly(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return 'midnight';
+    try {
+      return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+    } catch { return 'midnight Eastern time'; }
+  }
+
+  // "5:00 AM your time", so the user does not have to work out Eastern time.
+  function formatReset(iso) {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return 'midnight Eastern time';
+    try {
+      return date.toLocaleString(undefined, {
+        weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+      });
+    } catch { return formatResetOnly(iso); }
+  }
+
+  let resetsLabel = null;
+
+  function paintUsage() {
+    const value = $('usageButtonValue');
+    if (!usage) {
+      if (value) value.textContent = '–';
+      return;
+    }
+    if (value) value.textContent = formatBytes(usage.used);
+    const used = $('usageUsed');
+    if (used) used.textContent = formatBytes(usage.used);
+    const limit = $('usageLimit');
+    if (limit) limit.textContent = usage.limit > 0 ? formatBytes(usage.limit) : 'no limit';
+    const bar = $('usageMeterBar');
+    const meter = $('usageMeter');
+    const percent = Math.max(0, Math.min(100, Number(usage.percent) || 0));
+    if (bar) bar.style.width = percent.toFixed(1) + '%';
+    if (meter) {
+      meter.setAttribute('aria-valuenow', String(Math.round(percent)));
+      meter.setAttribute('aria-valuetext', formatBytes(usage.used) + ' of ' + formatBytes(usage.limit));
+      meter.classList.toggle('is-warn', percent >= 80 && !usage.over);
+      meter.classList.toggle('is-over', Boolean(usage.over));
+    }
+    const button = $('usageButton');
+    if (button) {
+      button.classList.toggle('is-warn', percent >= 80 && !usage.over);
+      button.classList.toggle('is-over', Boolean(usage.over));
+    }
+    const detail = $('usageDetail');
+    if (detail) {
+      if (!usage.enabled) detail.textContent = 'There is no daily limit on your account.';
+      else if (usage.over) detail.textContent = 'Limit reached. New pages wait until your data starts again.';
+      else detail.textContent = formatBytes(usage.remaining) + ' left today (' + Math.round(percent) + '% used).';
+    }
+    if (resetsLabel) resetsLabel.textContent = formatReset(usage.resetsAt);
+  }
+
+  async function refreshUsage() {
+    if (!proxy || usageBusy) return;
+    usageBusy = true;
+    try {
+      const token = await ensureSession();
+      const answer = await postJson(USAGE_URL, { token });
+      if (answer.ok && answer.result && answer.result.usage) {
+        const fresh = answer.result.usage;
+        // A refused connection (HTTP 429) means the limit is used up.
+        if (answer.status === 429) fresh.over = true;
+        // A new day or a new connection ticket may be needed after the reset.
+        if (usage && usage.day !== fresh.day) {
+          streamTicket = '';
+          tickets.clear();
+        }
+        usage = fresh;
+        paintUsage();
+      }
+    } catch {} finally {
+      usageBusy = false;
+    }
+  }
+
+  function watchUsage() {
+    if (usageTimer) return;
+    usageTimer = setInterval(refreshUsage, USAGE_REFRESH_MS);
+  }
+
   /* ---------------------------------------------------------------- */
   /* Modals                                                            */
   /* ---------------------------------------------------------------- */
 
+  // The panel names the reset in the user's own clock as well as Eastern time.
+  resetsLabel = $('usageResets');
+
+  const usageModal = $('usageModal');
+  function openUsageModal() {
+    usageModal.hidden = false;
+    $('usageButton').setAttribute('aria-expanded', 'true');
+    watchUsage();
+    refreshUsage();
+  }
+  function closeUsageModal() {
+    usageModal.hidden = true;
+    $('usageButton').setAttribute('aria-expanded', 'false');
+  }
+  $('usageButton').addEventListener('click', openUsageModal);
+  $('closeUsageButton').addEventListener('click', closeUsageModal);
+  $('closeUsageDoneButton').addEventListener('click', closeUsageModal);
+  usageModal.addEventListener('click', event => {
+    if (event.target === usageModal) closeUsageModal();
+  });
+
   const betaGotItButton = $('betaGotItButton');
   betaGotItButton.addEventListener('click', () => {
-    if (betaGotItButton.disabled) return;
     $('betaNotice').hidden = true;
   });
-  window.setTimeout(() => { betaGotItButton.disabled = false; }, 5000);
 
   const infoModal = $('infoModal');
   function closeInfoModal() { infoModal.hidden = true; }
@@ -1055,6 +1490,55 @@
   $('closeInfoDoneButton').addEventListener('click', closeInfoModal);
   infoModal.addEventListener('click', event => {
     if (event.target === infoModal) closeInfoModal();
+  });
+
+  // History window
+  $('historyButton').addEventListener('click', openHistoryModal);
+  $('closeHistoryButton').addEventListener('click', closeHistoryModal);
+  $('closeHistoryDoneButton').addEventListener('click', closeHistoryModal);
+  $('clearHistoryButton').addEventListener('click', clearHistory);
+  historyModal.addEventListener('click', event => {
+    if (event.target === historyModal) { closeHistoryModal(); return; }
+    const row = event.target.closest('.history-item');
+    if (!row || !row.dataset.url) return;
+    const tab = activeTab() || createTab();
+    navigate(tab, row.dataset.url).catch(error => notify(error.message));
+    closeHistoryModal();
+  });
+
+  // Save page window
+  $('closeBookmarkButton').addEventListener('click', closeBookmarkModal);
+  $('bookmarkSaveButton').addEventListener('click', saveBookmark);
+  $('bookmarkName').addEventListener('keydown', event => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    saveBookmark();
+  });
+  bookmarkModal.addEventListener('click', event => {
+    if (event.target === bookmarkModal) closeBookmarkModal();
+  });
+
+  // Settings window
+  const settingsModal = $('settingsModal');
+  function openSettingsModal() {
+    applySettings();
+    settingsModal.hidden = false;
+    $('settingsButton').setAttribute('aria-expanded', 'true');
+  }
+  function closeSettingsModal() {
+    settingsModal.hidden = true;
+    $('settingsButton').setAttribute('aria-expanded', 'false');
+  }
+  $('settingsButton').addEventListener('click', openSettingsModal);
+  $('closeSettingsButton').addEventListener('click', closeSettingsModal);
+  $('closeSettingsDoneButton').addEventListener('click', closeSettingsModal);
+  settingsModal.addEventListener('click', event => {
+    if (event.target === settingsModal) closeSettingsModal();
+  });
+  $('bookmarksBarToggle').addEventListener('change', event => {
+    settings.bookmarksBar = Boolean(event.target.checked);
+    writeJson(KEYS.settings, settings);
+    applySettings();
   });
 
   window.addEventListener('pagehide', () => {
@@ -1072,7 +1556,7 @@
   focusAddress();
 
   ensureSession()
-    .then(() => {})
+    .then(() => { refreshUsage(); watchUsage(); })
     .catch(error => {
       notify(error.message);
       if (/sign in/i.test(error.message)) showSignin();

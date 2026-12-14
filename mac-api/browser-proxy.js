@@ -56,6 +56,148 @@ const STORAGE_MAX_VALUE_BYTES = 64 * 1024;
 const STORAGE_MAX_ORIGIN_BYTES = 1024 * 1024;
 const STORAGE_MAX_OPS = 200;
 
+// Daily data limit for the Browser, per account. The count covers the bytes the
+// API sends to the browser. It resets at midnight Eastern time, which is 5:00
+// UTC in summer and 5:00 UTC in winter only if the offset is not applied, so the
+// reset hour is worked out from the New York offset on the day itself.
+const DAILY_LIMIT_BYTES = Math.max(0, Math.round(
+  Number.parseFloat(process.env.BSMS_WEB_BROWSER_DAILY_LIMIT_GB || '5') * 1024 * 1024 * 1024));
+const USAGE_TZ = 'America/New_York';
+
+function newYorkOffsetMs(ts) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: USAGE_TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  }).formatToParts(new Date(ts));
+  const get = type => Number(parts.find(part => part.type === type)?.value || 0);
+  const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  return asUtc - ts;
+}
+
+// The key for one day. Every moment between midnight and midnight in New York
+// gives the same key, so a saved count belongs to exactly one day.
+function usageDay(ts) {
+  const shifted = new Date(ts + newYorkOffsetMs(ts));
+  return shifted.toISOString().slice(0, 10);
+}
+
+// The next midnight in New York, as a timestamp. The offset is measured on that
+// day, so a daylight saving change cannot move the reset.
+function nextUsageReset(ts) {
+  const now = new Date(ts + newYorkOffsetMs(ts));
+  const midnightAsUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  const firstTry = midnightAsUtc - newYorkOffsetMs(midnightAsUtc);
+  return midnightAsUtc - newYorkOffsetMs(firstTry);
+}
+
+function usageFor(uid) {
+  // Add what was counted in the last second, so the number a user sees is the
+  // number the limit is checked against.
+  const pending = usagePending.get(uid) || 0;
+  if (pending) {
+    usagePending.delete(uid);
+    addUsage(uid, pending);
+  }
+  const today = usageDay(Date.now());
+  const account = accountState(uid);
+  let used = 0;
+  if (account.usage && account.usage.day === today) used = Number(account.usage.bytes) || 0;
+  const limit = DAILY_LIMIT_BYTES;
+  return {
+    day: today,
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    percent: limit > 0 ? Math.min(100, (used / limit) * 100) : 0,
+    over: limit > 0 && used >= limit,
+    resetsAt: new Date(nextUsageReset(Date.now())).toISOString(),
+    timezone: USAGE_TZ,
+    enabled: limit > 0
+  };
+}
+
+function addUsage(uid, bytes) {
+  if (!(bytes > 0)) return;
+  const today = usageDay(Date.now());
+  const account = accountState(uid);
+  if (!account.usage || account.usage.day !== today || typeof account.usage.bytes !== 'number') {
+    account.usage = { day: today, bytes: 0 };
+  }
+  account.usage.bytes += bytes;
+  account.usage.saved = Date.now();
+  scheduleStateSave();
+}
+
+// The bytes the browser receives. A compressed body is sent as it arrived, so
+// its Buffer length is what crosses the network.
+function wireBytes(data) {
+  if (data === null || data === undefined) return 0;
+  if (typeof data === 'string') return Buffer.byteLength(data);
+  if (Buffer.isBuffer(data)) return data.length;
+  if (ArrayBuffer.isView(data)) return data.byteLength;
+  return 0;
+}
+
+// Accumulate for at most one second, so a page with many small files does not
+// write the usage file for every file.
+const usagePending = new Map();
+let usageFlushTimer = null;
+function trackBytes(uid, bytes) {
+  if (!uid || !(bytes > 0)) return;
+  usagePending.set(uid, (usagePending.get(uid) || 0) + bytes);
+  if (usageFlushTimer) return;
+  usageFlushTimer = setTimeout(() => {
+    usageFlushTimer = null;
+    for (const [key, value] of usagePending) addUsage(key, value);
+    usagePending.clear();
+  }, 1000);
+  usageFlushTimer.unref?.();
+}
+
+function flushUsage() {
+  clearTimeout(usageFlushTimer);
+  usageFlushTimer = null;
+  for (const [key, value] of usagePending) addUsage(key, value);
+  usagePending.clear();
+}
+
+// Add the counted bytes before answering. The limit is checked against a
+// number that already includes this response, so the user stops at the limit
+// and does not pass it by one file.
+function settleUsage(session) {
+  const pending = usagePending.get(session.uid) || 0;
+  if (!pending) return;
+  usagePending.delete(session.uid);
+  addUsage(session.uid, pending);
+}
+
+function countDownload(session, res) {
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+  res.write = (chunk, ...rest) => {
+    trackBytes(session.uid, wireBytes(chunk));
+    return write(chunk, ...rest);
+  };
+  res.end = (chunk, ...rest) => {
+    trackBytes(session.uid, wireBytes(chunk));
+    return end(chunk, ...rest);
+  };
+}
+
+function usageExceededPage(res, usage) {
+  return sendMessagePage(res, 429, 'Your daily data limit is used up',
+    'You used ' + formatBytes(usage.used) + ' of your ' + formatBytes(usage.limit) +
+    ' limit today. Your data allowance starts again at midnight Eastern time. You can check it in the Usage button in the Browser toolbar.');
+}
+
+function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value >= 1024 * 1024 * 1024) return (value / (1024 * 1024 * 1024)).toFixed(2).replace(/\.?0+$/, '') + ' GB';
+  if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + ' MB';
+  if (value >= 1024) return Math.round(value / 1024) + ' KB';
+  return Math.round(value) + ' B';
+}
+
 /* ------------------------------------------------------------------ */
 /* Address safety                                                      */
 /* ------------------------------------------------------------------ */
@@ -145,6 +287,35 @@ const BLOCKED_HOSTS = [
 ];
 const DNS_CACHE_MS = 60 * 1000;
 const dnsCache = new Map();
+// The Browser looks sites up with Cloudflare's 1.1.1.3 resolver. It also
+// refuses known malware and phishing names. The Mac keeps its own DNS.
+const DNS_SERVERS = ['1.1.1.3', '1.0.0.3'];
+const dnsResolver = new dns.Resolver();
+dnsResolver.setServers(DNS_SERVERS);
+
+// A name with no record is simply not found. A resolver that cannot be reached
+// falls back to the Mac's own resolver, so a local network problem does not
+// stop the Browser.
+function resolveFamily(host, method, family) {
+  return dnsResolver[method](host)
+    .then(list => ({ answers: list.map(address => ({ address, family })), error: null }))
+    .catch(error => {
+      const code = String((error && error.code) || '');
+      const missing = code === 'ENOTFOUND' || code === 'ENODATA';
+      return { answers: [], error: missing ? null : error };
+    });
+}
+
+async function resolveAnswers(host) {
+  const [v4, v6] = await Promise.all([
+    resolveFamily(host, 'resolve4', 4),
+    resolveFamily(host, 'resolve6', 6)
+  ]);
+  const answers = [...v4.answers, ...v6.answers];
+  if (answers.length) return answers;
+  if (v4.error || v6.error) return dns.lookup(host, { all: true, verbatim: true });
+  return [];
+}
 
 const BLOCKED_SUFFIXES = [
   '.localhost', '.local', '.internal', '.home.arpa', '.test',
@@ -203,14 +374,26 @@ async function verifyDestination(rawUrl) {
     answers = cached.answers;
   } else {
     try {
-      answers = await dns.lookup(host, { all: true, verbatim: true });
+      answers = await resolveAnswers(host);
     } catch {
-      throw new BrowserError(502, 'That website address could not be found.');
+      throw new BrowserError(502,
+        'The DNS server did not find this website. Check the address for a spelling mistake.',
+        'This page could not be reached');
     }
     if (dnsCache.size >= 500) dnsCache.delete(dnsCache.keys().next().value);
     dnsCache.set(host, { answers, at: Date.now() });
   }
-  if (!answers.length) throw new BrowserError(502, 'That website address could not be found.');
+  if (!answers.length) {
+    throw new BrowserError(502,
+      'The DNS server did not find this website. Check the address for a spelling mistake.',
+      'This page could not be reached');
+  }
+  // The Browser's resolver answers a blocked name with an empty address.
+  if (answers.some(answer => answer.address === '0.0.0.0' || answer.address === '::')) {
+    throw new BrowserError(403,
+      'The DNS server did not resolve its IP address. The site may be blocked because of malware or phishing.',
+      'This page could not be reached');
+  }
   // Every answer must be public. One private answer blocks the request, so a
   // hostname cannot point at the local network.
   for (const answer of answers) {
@@ -222,10 +405,26 @@ async function verifyDestination(rawUrl) {
   return { url, address: chosen.address, family: chosen.family };
 }
 
+/**
+ * The reason a framed page may not load, or null when it may.
+ * A site the Browser's DNS filter refuses would otherwise open a blank frame.
+ */
+export async function frameBlockReason(rawUrl) {
+  if (!rawUrl) return null;
+  try {
+    await verifyDestination(String(rawUrl));
+    return null;
+  } catch (error) {
+    if (!(error instanceof BrowserError)) return null;
+    return { message: error.message, status: error.status };
+  }
+}
+
 class BrowserError extends Error {
-  constructor(status, message) {
+  constructor(status, message, title) {
     super(message);
     this.status = status;
+    this.title = title || '';
   }
 }
 
@@ -371,6 +570,8 @@ function accountState(uid) {
   }
   if (!Array.isArray(account.cookies)) account.cookies = [];
   if (!account.storage || typeof account.storage !== 'object') account.storage = {};
+  // The daily data count. It is kept here so it survives a restart.
+  if (!account.usage || typeof account.usage !== 'object') account.usage = { day: '', bytes: 0 };
   return account;
 }
 
@@ -466,11 +667,12 @@ function applyStorageOps(uid, origin, area, ops) {
   scheduleStateSave();
 }
 
-function issueTicket(sessionToken, host) {
+function issueTicket(sessionToken, host, uid) {
   const ticket = crypto.randomBytes(24).toString('base64url');
   if (tickets.size >= TICKET_MAX) tickets.delete(tickets.keys().next().value);
   tickets.set(ticket, {
     token: sessionToken,
+    uid: String(uid || ''),
     host: String(host || '').toLowerCase(),
     exp: Date.now() + TICKET_TTL_MS
   });
@@ -522,6 +724,35 @@ function getSession(token) {
   return session;
 }
 
+/* A ticket for the connection server. The Browser frame that loads a website
+ * carries one in its address. It names the account, so the bytes that the
+ * connection server sends to that frame are counted for the account. It must
+ * live as long as an open tab, which can be much longer than a page ticket, so
+ * it is renewed while the Browser page is open. */
+const STREAM_TICKET_TTL_MS = 12 * 60 * 60 * 1000;
+const STREAM_TICKET_MAX = 3000;
+const streamTickets = new Map();
+
+function issueStreamTicket(uid) {
+  const ticket = crypto.randomBytes(18).toString('base64url');
+  if (streamTickets.size >= STREAM_TICKET_MAX) streamTickets.delete(streamTickets.keys().next().value);
+  streamTickets.set(ticket, { uid: String(uid || ''), exp: Date.now() + STREAM_TICKET_TTL_MS });
+  return ticket;
+}
+
+// The account for one connection ticket, or '' when it is not valid.
+// `renew` gives the ticket a new end time, so a tab that stays open keeps it.
+function streamTicketUid(value, renew) {
+  const ticket = streamTickets.get(String(value || ''));
+  if (!ticket) return '';
+  if (Date.now() > ticket.exp) {
+    streamTickets.delete(String(value));
+    return '';
+  }
+  if (renew) ticket.exp = Date.now() + STREAM_TICKET_TTL_MS;
+  return ticket.uid;
+}
+
 // Testing switch: allow the Browser to start without a BSMS Web account.
 const OPEN_ACCESS = String(process.env.BSMS_WEB_BROWSER_OPEN || '').toLowerCase() === 'true';
 
@@ -532,6 +763,9 @@ const sessionSweeper = setInterval(() => {
   }
   for (const [ticket, entry] of tickets) {
     if (now > entry.exp || !sessions.has(entry.token)) tickets.delete(ticket);
+  }
+  for (const [ticket, entry] of streamTickets) {
+    if (now > entry.exp) streamTickets.delete(ticket);
   }
 }, 60 * 1000);
 sessionSweeper.unref?.();
@@ -949,15 +1183,22 @@ function sendMessagePage(res, status, title, detail) {
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap">
 <style>
 :root{color-scheme:dark}
-html,body{margin:0;min-height:100%;background:#08080b;color:#fff;
-font:16px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
-main{max-width:36rem;margin:0 auto;padding:14vh 1.5rem;text-align:center}
-.mark{font-size:2.6rem;color:#ff7183;line-height:1}
-h1{font-size:1.5rem;margin:1rem 0 .5rem}
-p{color:#a0a0aa;margin:.4rem 0}
-a{color:#ff7183}
+html,body{margin:0;min-height:100%;background:#030303;color:#fff;
+font-family:'Patrick Hand',cursive;font-size:18px;line-height:1.55}
+body{display:grid;place-items:center;padding:2rem;
+background:radial-gradient(680px 340px at 50% 0%,rgba(187,0,30,.2),transparent 62%),#030303}
+main{max-width:32rem;width:100%;padding:2rem 1.6rem;text-align:center;
+border:2px solid #BB001E;border-radius:24px;background:#030303;
+box-shadow:0 20px 60px rgba(0,0,0,.7),0 0 50px rgba(187,0,30,.15)}
+.mark{width:64px;height:64px;margin:0 auto;display:grid;place-items:center;
+border:2px solid rgba(187,0,30,.5);border-radius:18px;
+background:rgba(187,0,30,.15);color:#ff5369;font-size:2rem;line-height:1}
+h1{font-size:2rem;font-weight:400;letter-spacing:1px;margin:1.1rem 0 .4rem}
+p{color:rgba(255,255,255,.72);margin:.4rem 0}
+a{color:#ff5369}
 </style></head><body><main>
 <div class="mark">⊘</div>
 <h1>${escapeHtml(title)}</h1>
@@ -998,6 +1239,103 @@ function isAllowedOrigin(origin) {
     return false;
   }
 }
+
+/* The connection server (Wisp). The Browser frame that loads a website opens a
+ * WebSocket to /wisp/. The page's own files and API answers come down that
+ * socket, so the bytes on it are the bytes this account used. `account` on the
+ * address is a connection ticket, so the counts belong to one account. */
+
+// The account ticket comes in the path, as /wisp/<ticket>. A query string is
+// not used because Wisp reads it as a connection target of its own.
+function wispConnectionUid(request) {
+  let path = '';
+  try {
+    path = new URL(String(request.url || ''), 'http://wisp.invalid').pathname;
+  } catch {
+    return '';
+  }
+  const parts = path.split('/').filter(Boolean);
+  if (parts[0] !== 'wisp' || parts.length !== 2) return '';
+  return streamTicketUid(parts[1], true);
+}
+
+// A WebSocket upgrade has no body, so the answer must refuse the connection
+// here. Called before Wisp accepts the socket. The header tells the Browser
+// page whether the data limit is the reason.
+export function wispRefusal(request) {
+  const uid = wispConnectionUid(request);
+  if (!uid || DAILY_LIMIT_BYTES <= 0) return null;
+  const usage = usageFor(uid);
+  if (!usage.over) return null;
+  // The cookie reaches the frame page on the same address. The Browser page
+  // reads it to tell the user why the website stopped loading.
+  return 'HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n' +
+    'Set-Cookie: bsms_browser_limit=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400\r\n' +
+    'x-bsms-usage: over\r\n\r\n';
+}
+
+// The frame page asks whether its account has used its data for today.
+export function limitCheck(req, res) {
+  const uid = streamTicketUid(req.query.account, false);
+  if (!uid) return res.json({ over: false });
+  const usage = usageFor(uid);
+  return res.json({ over: usage.over, remaining: usage.remaining });
+}
+
+// Count the bytes Wisp sends to the browser. Every packet starts with a type
+// byte: only a DATA packet (0x02) carries website bytes. The raw body is used
+// when it came compressed, which is what crosses the network.
+// For the API server: count bytes for an account, or for the account of the
+// page ticket a /sj file was loaded with.
+// The bytes the connection server sends to the browser. Wisp owns its socket
+// and does not hand it out, so the one place every byte passes is the TCP
+// socket that the upgrade request arrived on. Each WebSocket frame adds a few
+// bytes of its own, so this count is slightly above the page bytes.
+export function trackConnectionBytes(socket, uid) {
+  if (!uid || !socket || typeof socket.write !== 'function') return;
+  const write = socket.write.bind(socket);
+  let sinceCheck = 0;
+  let stopped = false;
+  socket.write = (chunk, ...rest) => {
+    if (!stopped) {
+      const bytes = wireBytes(chunk);
+      if (bytes > 0) {
+        trackBytes(uid, bytes);
+        sinceCheck += bytes;
+        // Check every 256 KB, so one large chunk cannot pass the limit.
+        if (sinceCheck >= 256 * 1024 && DAILY_LIMIT_BYTES > 0) {
+          sinceCheck = 0;
+          if (usageFor(uid).over) {
+            stopped = true;
+            try { socket.end(); } catch {}
+          }
+        }
+      }
+    }
+    return write(chunk, ...rest);
+  };
+}
+
+export const wispBrowser = {
+  addUsage(uid, bytes) { trackBytes(uid, bytes); },
+  addUsageForTicket(ticket, bytes) {
+    if (bytes > 0) trackBytes(resolveTicket(ticket)?.uid, bytes);
+  },
+    accountFromRequest(request) { return wispConnectionUid(request); },
+  // A frame page loads its own files from /sj/ too. They count for the same
+  // account, named by the page ticket in its address.
+  addUsageForPage(req, bytes) {
+    if (bytes > 0) trackBytes(resolveTicket(req.query.t)?.uid, bytes);
+  },
+  // The frame page's first address carries no page ticket, only the account
+  // ticket, so the account is looked up directly.
+  accountForStreamTicket(value) { return streamTicketUid(value, false); },
+  // Whether an account used its daily data. Index -1 means no limit.
+  overLimit(uid) {
+    if (!uid || DAILY_LIMIT_BYTES <= 0) return false;
+    return usageFor(uid).over;
+  }
+};
 
 export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) {
   if (OPEN_ACCESS) {
@@ -1055,6 +1393,14 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
     return next();
   });
 
+  // The token answer is a plain JSON body. The cookie it also sets keeps the
+  // account for the frame page on the same address, after a reload.
+  function sendSession(res, token, extra) {
+    res.setHeader('Set-Cookie', 'bsms_browser_session=' + token +
+      '; Path=/sj/; HttpOnly; SameSite=Lax; Max-Age=' + Math.floor(SESSION_TTL_MS / 1000));
+    return res.json({ success: true, token, expiresIn: SESSION_TTL_MS, ...extra });
+  }
+
   // The session id comes in the body or in X-Session-ID. A body-only request
   // needs no CORS preflight, which keeps the first request fast.
   const sessionBody = express.text({ type: () => true, limit: '2kb' });
@@ -1068,7 +1414,7 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
     // BSMS Web sign-in. Leave this unset in production.
     if (OPEN_ACCESS) {
       const token = createSessionToken({ uid: 'browser-test', sessionId: sessionId || 'browser-test' });
-      return res.json({ success: true, token, expiresIn: SESSION_TTL_MS, open: true });
+      return sendSession(res, token, { open: true });
     }
     if (!sessionId || sessionId.length > 300) {
       return res.status(401).json({ success: false, error: 'Sign in to your BSMS Web account first.' });
@@ -1078,7 +1424,7 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
       return res.status(401).json({ success: false, error: 'Sign in to your BSMS Web account first.' });
     }
     const token = createSessionToken({ uid: resolved.uid, sessionId });
-    return res.json({ success: true, token, expiresIn: SESSION_TTL_MS });
+    return sendSession(res, token, {});
   });
 
   async function handlePage(req, res) {
@@ -1095,13 +1441,23 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
         'Reload the page or sign in again to continue browsing.');
     }
 
+    // The daily limit stops the page before anything is fetched, so a user
+    // over the limit costs the server nothing.
+    if (DAILY_LIMIT_BYTES > 0) {
+      settleUsage(session);
+      const usage = usageFor(session.uid);
+      if (usage.over) return usageExceededPage(res, usage);
+    }
+    // Every byte that leaves this server for the user counts, pages and files.
+    countDownload(session, res);
+
     const raw = String(req.query.url || '');
     let destination;
     try {
       destination = await verifyDestination(raw);
     } catch (error) {
       if (error instanceof BrowserError) {
-        return sendMessagePage(res, error.status, 'This page cannot be opened', error.message);
+        return sendMessagePage(res, error.status, error.title || 'This page cannot be opened', error.message);
       }
       return sendMessagePage(res, 502, 'This page cannot be opened', 'The website did not answer.');
     }
@@ -1219,7 +1575,8 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
       const message = error instanceof BrowserError
         ? error.message
         : 'The website did not answer. Try again in a moment.';
-      if (!res.headersSent) return sendMessagePage(res, status, 'This page cannot be opened', message);
+      const title = error instanceof BrowserError && error.title ? error.title : 'This page cannot be opened';
+      if (!res.headersSent) return sendMessagePage(res, status, title, message);
       return res.end();
     }
   }
@@ -1252,8 +1609,39 @@ export function mountBrowserProxy(app, { resolveSession, allowedOrigins } = {}) 
         error: error instanceof BrowserError ? error.message : 'That website address is not valid.'
       });
     }
-    const ticket = issueTicket(sessionToken, host);
+    const ticket = issueTicket(sessionToken, host, getSession(sessionToken).uid);
     return res.json({ success: true, ticket, host, expiresIn: TICKET_TTL_MS });
+  });
+
+  // What the signed-in account has used today. The Browser's Usage button calls
+  // this to draw its bar.
+  const usageBody = express.text({ type: () => true, limit: '2kb' });
+  router.post('/usage', sessionLimiter, usageBody, (req, res) => {
+    let body = null;
+    try { body = JSON.parse(typeof req.body === 'string' ? req.body : ''); } catch { body = null; }
+    const session = getSession(String((body && body.token) || ''));
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Your Browser session ended. Reload the page.' });
+    }
+    settleUsage(session);
+    return res.json({ success: true, usage: usageFor(session.uid) });
+  });
+
+  // A ticket for the connection server, renewed by the Browser page while it is
+  // open. A new page ticket carries it, so a tab keeps stating its account.
+  router.post('/stream-ticket', sessionLimiter, usageBody, (req, res) => {
+    let body = null;
+    try { body = JSON.parse(typeof req.body === 'string' ? req.body : ''); } catch { body = null; }
+    const session = getSession(String((body && body.token) || ''));
+    if (!session) {
+      return res.status(401).json({ success: false, error: 'Your Browser session ended. Reload the page.' });
+    }
+    settleUsage(session);
+    const usage = usageFor(session.uid);
+    if (usage.over) {
+      return res.status(429).json({ success: false, error: 'Your daily data limit is used up.', usage });
+    }
+    return res.json({ success: true, ticket: issueStreamTicket(session.uid), usage });
   });
 
   // Website localStorage and sessionStorage changes for the signed-in account.

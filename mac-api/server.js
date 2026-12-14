@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 import 'dotenv/config';
-import { createReadStream } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { mountBrowserProxy, mountBrowserFallback } from './browser-proxy.js';
+import { mountBrowserProxy, mountBrowserFallback, trackConnectionBytes, wispRefusal, wispBrowser, limitCheck, frameBlockReason } from './browser-proxy.js';
 import { server as wisp } from '@mercuryworkshop/wisp-js/server';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -142,8 +142,52 @@ app.use('/v1', (req, res, next) => {
 // The Scramjet frames live on this API address, not on the website address, so
 // a framed page cannot read the website's account data in localStorage.
 const SCRAMJET_DIR = path.resolve(process.env.BSMS_BROWSER_SJ_DIR || path.join(__dirname, 'public', 'sj'));
-app.use('/sj', express.static(SCRAMJET_DIR, {
+// A frame page asks whether its account used its daily data. It names the
+// account with its connection ticket, which only its own page knows.
+app.get('/sj/limit-check', limitCheck);
+
+function fileSize(filePath) {
+  try { return statSync(filePath).size; } catch { return 0; }
+}
+
+// What a frame shows when its account used its daily data. The Browser page
+// replaces it with its own screen as soon as the check reports it.
+const limitPage = '<!DOCTYPE html><meta charset="utf-8"><title>Data limit reached</title>' +
+  '<body style="margin:0;min-height:100vh;display:grid;place-items:center;font:16px system-ui,sans-serif;background:#08080b;color:#fff;text-align:center">' +
+  '<main style="max-width:28rem;padding:2rem"><h1 style="font-size:1.4rem">Your data for today is used up.</h1>' +
+  '<p style="color:#a0a0aa">It starts again at midnight Eastern time. Close this tab and open the Usage button.</p></main></body>';
+
+// A site the Browser refuses would open an empty frame. Say why instead.
+const blockedFramePage = reason => '<!DOCTYPE html><meta charset="utf-8"><title>This page could not be reached</title>' +
+  '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap">' +
+  '<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:' +
+  'radial-gradient(680px 340px at 50% 0%,rgba(187,0,30,.2),transparent 62%),#030303;' +
+  "font-family:'Patrick Hand',cursive;font-size:18px;color:#fff;text-align:center" +
+  '">' +
+  '<main style="max-width:30rem;padding:2rem 1.6rem;border:2px solid #BB001E;border-radius:24px;background:#030303">' +
+  '<h1 style="font-size:2rem;font-weight:400;letter-spacing:1px;margin:0 0 .4rem">This page could not be reached</h1>' +
+  '<p style="color:rgba(255,255,255,.72);max-width:26rem;margin:.4rem auto 0">' + reason + '</p>' +
+  '</main></body>';
+
+app.use('/sj', (req, res, next) => {
+  // The first frame address names the account; later files name a page ticket.
+  const account = req.query.acct ? wispBrowser.accountForStreamTicket(String(req.query.acct)) : '';
+  if (wispBrowser.overLimit(account)) return res.status(429).type('html').send(limitPage);
+  next();
+}, async (req, res, next) => {
+  // Only the frame host page names a website. Its files come later.
+  if (req.path !== '/' || !req.query.url) return next();
+  try {
+    const reason = await frameBlockReason(String(req.query.url));
+    if (reason) return res.status(reason.status || 403).type('html').send(blockedFramePage(reason.message));
+  } catch {}
+  next();
+}, express.static(SCRAMJET_DIR, {
   setHeaders(res, filePath) {
+    // Every file a frame receives counts toward the same daily usage as its
+    // pages. The file size is known before the file is sent.
+    wispBrowser.addUsageForPage(res.req, fileSize(filePath));
+
     // The worker and its bundles must never be served stale.
     res.setHeader('Cache-Control', filePath.includes(`${path.sep}vendor${path.sep}`)
       ? 'public, max-age=86400'
@@ -1355,6 +1399,11 @@ mountBrowserFallback(app);
 // machine or the local network through it.
 wisp.options.allow_loopback_ips = false;
 wisp.options.allow_private_ips = false;
+// The Browser looks sites up with Cloudflare's 1.1.1.3 resolver, which also
+// refuses known malware and phishing names. The Mac keeps its own DNS.
+wisp.options.dns_method = 'resolve';
+wisp.options.dns_servers = ['1.1.1.3', '1.0.0.3'];
+wisp.options.dns_result_order = 'ipv4first';
 // Ad and tracking networks are not page content. Dropping them means fewer
 // files over a slow link and less tracking. Sites keep working: these hosts
 // serve ads and measurement only. Override with BSMS_BROWSER_BLOCK (comma
@@ -1403,15 +1452,32 @@ const httpServer = app.listen(PORT, HOST, () => {
   console.log('[BSMS Web Mac API] JSON snapshot: ' + DATA_FILE);
   console.log('[BSMS Web Mac API] Write-ahead journal: ' + JOURNAL_FILE);
   console.log('[BSMS Web Mac API] Wisp connection server on ws://' + HOST + ':' + PORT + '/wisp/');
+  console.log('[BSMS Web Mac API] Browser DNS: ' + wisp.options.dns_servers.join(', '));
 });
 httpServer.on('upgrade', (request, socket, head) => {
+  // Even a request outside /wisp must reach Wisp: it is the part that finishes
+  // the WebSocket handshake, and it refuses any other address itself.
   if (!String(request.url || '').startsWith('/wisp')) {
-    socket.destroy();
+    wisp.routeRequest(request, socket, head);
     return;
   }
   if (!wispOriginAllowed(String(request.headers.origin || ''))) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return;
   }
+  // The daily data limit is checked before the connection opens. A refused
+  // upgrade answers with a header the Browser page reads.
+  const refusal = wispRefusal(request);
+  if (refusal) {
+    socket.end(refusal);
+    return;
+  }
+  // The connection ticket names the account. It is read before Wisp sees the
+  // address, because Wisp reads a query string as a connection target.
+  const account = wispBrowser.accountFromRequest(request);
+  // Count the bytes this connection sends to the browser for that account.
+  if (account) trackConnectionBytes(socket, account);
+  // The ticket is for this server only, so drop it from what Wisp sees.
+  request.url = '/wisp/';
   wisp.routeRequest(request, socket, head);
 });
