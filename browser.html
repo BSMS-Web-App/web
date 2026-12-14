@@ -14,8 +14,17 @@
   <link rel="apple-touch-icon" href="/img/app-icon.png">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
   <link rel="stylesheet" href="/css/styles.css">
-  <link rel="stylesheet" href="/css/browser.css?v=20261220">
-  <script defer src="/js/browser.js?v=20261220"></script>
+  <link rel="stylesheet" href="/css/browser.css?v=20261221">
+  <script defer src="/js/browser.js?v=20261221"></script>
+  <!-- Ban Check Enforcer -->
+  <script src="/js/ban-check.js"></script>
+
+  <!-- Account Update Checker -->
+  <script src="/js/account-check.js"></script>
+
+  <!-- Vercel Web Analytics -->
+  <script src="/js/vercel-analytics-bootstrap.js"></script>
+  <script defer src="https://cdn.vercel-insights.com/v1/script.js"></script>
 </head>
 <body>
   <main class="browser-shell" id="browserShell">
@@ -28,15 +37,15 @@
         <span class="beta-badge">BETA</span>
 
         <div class="chrome-actions">
-          <button id="historyButton" class="icon-button" type="button" aria-label="History" title="History" aria-haspopup="dialog" aria-controls="historyModal">
+          <button id="historyButton" class="icon-button" type="button" aria-label="History" title="History">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
           </button>
-          <button id="usageButton" class="usage-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="usageModal" aria-label="Data usage today" title="Data usage today">
+          <button id="usageButton" class="usage-button" type="button" aria-label="Data usage today" title="Data usage today">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-5"/></svg>
             <span class="usage-button-text">Usage</span>
             <span class="usage-button-value" id="usageButtonValue">–</span>
           </button>
-          <button id="settingsButton" class="icon-button" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="settingsModal">
+          <button id="settingsButton" class="icon-button" type="button" aria-label="Settings" title="Settings">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
           </button>
           <button id="infoButton" class="icon-button info-button" type="button" aria-label="About BSMS Web Browser" title="About this browser">
@@ -67,7 +76,7 @@
 
         <form id="addressForm" class="address-form">
           <svg class="address-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18"/></svg>
-          <div id="addressInput" class="address-input" role="textbox" aria-label="Website address" aria-multiline="false"
+          <div id="addressInput" class="address-input" role="textbox" aria-label="Search or enter a website address" aria-multiline="false"
             contenteditable="true" inputmode="url" spellcheck="false" data-placeholder="Search or enter a website address"></div>
           <button id="bookmarkButton" class="bookmark-button" type="button" aria-label="Bookmark this page" title="Bookmark this page" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.6 2.6 5.3 5.9.9-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.8l5.9-.9z"/></svg>
@@ -104,85 +113,6 @@
       </div>
     </div>
 
-    <div id="usageModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="usageTitle" hidden>
-      <div class="modal-card usage-modal">
-        <button id="closeUsageButton" class="modal-close" type="button" aria-label="Close usage">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
-        <span class="modal-eyebrow">DAILY DATA</span>
-        <h2 id="usageTitle">Data used today</h2>
-        <p class="usage-figures">
-          <strong id="usageUsed">–</strong>
-          <span>of <span id="usageLimit">5 GB</span></span>
-        </p>
-        <div class="usage-meter" role="progressbar" aria-labelledby="usageTitle" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="usageMeter">
-          <span class="usage-meter-bar" id="usageMeterBar"></span>
-        </div>
-        <p class="usage-detail" id="usageDetail">Loading your usage…</p>
-        <p class="usage-note">This counts the data BSMS Web Browser sends to your device for every page you open. The count starts again at midnight Eastern time (<span id="usageResets">–</span>).</p>
-        <button id="closeUsageDoneButton" class="modal-primary" type="button">Close</button>
-      </div>
-    </div>
-
-    <div id="infoModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="infoTitle" hidden>
-      <div class="modal-card info-modal">
-        <button id="closeInfoButton" class="modal-close" type="button" aria-label="Close information">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
-        <span class="modal-eyebrow">ABOUT THE BROWSER</span>
-        <h2 id="infoTitle">How it works</h2>
-        <p>BSMS Web Browser is a lightweight web reader built into BSMS Web. It is not a full Safari or Chrome browser engine.</p>
-        <ol class="info-steps">
-          <li><strong>Browser interface:</strong> The browser controls and interface are served by BSMS Web.</li>
-          <li><strong>Page requests:</strong> When you open a website, BSMS Web requests the page for you and passes it back to your browser.</li>
-          <li><strong>Account check:</strong> The Browser checks your BSMS account session before it loads any page.</li>
-          <li><strong>Cookies and site data:</strong> Each website keeps its own cookies and site storage inside its own tab. Pages run on a separate BSMS Web address, so one website cannot read another website's data or your BSMS Web sign-in.</li>
-          <li><strong>Tabs:</strong> Your open tabs, bookmarks and history are saved to your BSMS Web account, so they come back when you return.</li>
-          <li><strong>Page adaptation:</strong> Links, images, styles and forms are adjusted to load through BSMS Web. Some websites and page features are not fully supported.</li>
-        </ol>
-        <p class="info-beta-note"><strong>Still in beta:</strong> Some pages will not load or function properly. Compatibility is being improved over time.</p>
-        <button id="closeInfoDoneButton" class="modal-primary" type="button">Close</button>
-      </div>
-    </div>
-
-    <div id="historyModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="historyTitle" hidden>
-      <div class="modal-card history-modal">
-        <button id="closeHistoryButton" class="modal-close" type="button" aria-label="Close history">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
-        <span class="modal-eyebrow">BROWSING</span>
-        <h2 id="historyTitle">History</h2>
-        <p class="history-summary" id="historySummary">No pages yet.</p>
-        <ul class="history-rows" id="historyRows"></ul>
-        <div class="history-actions">
-          <button id="clearHistoryButton" class="modal-secondary" type="button">Clear history</button>
-          <button id="closeHistoryDoneButton" class="modal-primary" type="button">Close</button>
-        </div>
-      </div>
-    </div>
-
-    <div id="settingsModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
-      <div class="modal-card settings-modal">
-        <button id="closeSettingsButton" class="modal-close" type="button" aria-label="Close settings">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-        </button>
-        <span class="modal-eyebrow">BROWSER</span>
-        <h2 id="settingsTitle">Settings</h2>
-        <div class="setting-row">
-          <div class="setting-text">
-            <span class="setting-name">Bookmark bar</span>
-            <span class="setting-note">Show your saved pages in a bar under the address bar.</span>
-          </div>
-          <label class="switch">
-            <input id="bookmarksBarToggle" type="checkbox" class="switch-input">
-            <span class="switch-track" aria-hidden="true"></span>
-            <span class="sr-only">Show the bookmark bar</span>
-          </label>
-        </div>
-        <button id="closeSettingsDoneButton" class="modal-primary" type="button">Close</button>
-      </div>
-    </div>
-
     <div id="bookmarkModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="bookmarkModalTitle" hidden>
       <div class="modal-card bookmark-modal">
         <button id="closeBookmarkButton" class="modal-close" type="button" aria-label="Close save page">
@@ -209,7 +139,15 @@
       <div class="home-inner">
         <div class="empty-mark" aria-hidden="true"><img src="/img/icon.png" alt=""></div>
         <h1>New tab</h1>
-        <p class="empty-description">Enter a website address above. Pages you save with the star show up here.</p>
+        <form class="home-search" role="search">
+          <span class="home-search-engine" data-home-engine aria-hidden="true"></span>
+          <input class="home-search-input" type="text" autocomplete="off" spellcheck="false"
+            aria-label="Search the web" placeholder="Search the web">
+          <button class="home-search-button" type="submit" aria-label="Search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+          </button>
+        </form>
+        <p class="empty-description">Type a website address or a search. Pages you save with the star show up here.</p>
         <section class="home-favorites" aria-label="Saved pages">
           <div class="home-favorites-head">
             <h2>Saved pages</h2>
@@ -218,6 +156,87 @@
           <p class="favorite-empty">Nothing saved yet. Open a page and click the star to keep it here.</p>
         </section>
         <a class="signin-link" href="/accounts" hidden>Open account sign-in</a>
+      </div>
+    </div>
+  </template>
+
+  <template id="settingsTemplate">
+    <div class="tab-page">
+      <div class="page-inner">
+        <span class="page-eyebrow">BROWSER</span>
+        <h1>Settings</h1>
+
+        <section class="page-section">
+          <h2>Search engine</h2>
+          <p class="page-note">When you type words in the address bar, the Browser searches with this engine.</p>
+          <div class="engine-list" data-setting="engines" role="radiogroup" aria-label="Default search engine"></div>
+        </section>
+
+        <section class="page-section">
+          <h2>Bookmark bar</h2>
+          <div class="setting-row">
+            <div class="setting-text">
+              <span class="setting-name">Bookmark bar</span>
+              <span class="setting-note">Show your saved pages in a bar under the address bar.</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" class="switch-input" data-setting="bookmarksBar">
+              <span class="switch-track" aria-hidden="true"></span>
+              <span class="sr-only">Show the bookmark bar</span>
+            </label>
+          </div>
+        </section>
+      </div>
+    </div>
+  </template>
+
+  <template id="usageTemplate">
+    <div class="tab-page">
+      <div class="page-inner">
+        <span class="page-eyebrow">DAILY DATA</span>
+        <h1>Data used today</h1>
+        <p class="usage-figures">
+          <strong data-usage="used">–</strong>
+          <span>of <span data-usage="limit">5 GB</span></span>
+        </p>
+        <div class="usage-meter" role="progressbar" aria-label="Data used today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-usage="meter">
+          <span class="usage-meter-bar" data-usage="bar"></span>
+        </div>
+        <p class="usage-detail" data-usage="detail">Loading your usage…</p>
+        <p class="usage-note">This counts the data BSMS Web Browser sends to your device for every page you open. The count starts again at midnight Eastern time (<span data-usage="resets">–</span>).</p>
+      </div>
+    </div>
+  </template>
+
+  <template id="historyTemplate">
+    <div class="tab-page">
+      <div class="page-inner">
+        <span class="page-eyebrow">BROWSING</span>
+        <h1>History</h1>
+        <p class="history-summary" data-history="summary">No pages yet.</p>
+        <ul class="history-rows" data-history="rows"></ul>
+        <div class="history-actions">
+          <button class="modal-secondary" type="button" data-history="clear">Clear history</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template id="infoTemplate">
+    <div class="tab-page">
+      <div class="page-inner">
+        <span class="page-eyebrow">ABOUT THE BROWSER</span>
+        <h1>How it works</h1>
+        <p>BSMS Web Browser is a lightweight web reader built into BSMS Web. It is not a full Safari or Chrome browser engine.</p>
+        <ol class="info-steps">
+          <li><strong>Browser interface:</strong> The browser controls and interface are served by BSMS Web.</li>
+          <li><strong>Page requests:</strong> When you open a website, BSMS Web requests the page for you and passes it back to your browser.</li>
+          <li><strong>Account check:</strong> The Browser checks your BSMS account session before it loads any page.</li>
+          <li><strong>Cookies and site data:</strong> Each website keeps its own cookies and site storage inside its own tab. Pages run on a separate BSMS Web address, so one website cannot read another website's data or your BSMS Web sign-in.</li>
+          <li><strong>Tabs:</strong> Your open tabs, bookmarks and history are saved to your BSMS Web account, so they come back when you return.</li>
+          <li><strong>Page adaptation:</strong> Links, images, styles and forms are adjusted to load through BSMS Web. Some websites and page features are not fully supported.</li>
+        </ol>
+        <p class="info-beta-note"><strong>Still in beta:</strong> Some pages will not load or function properly. Compatibility is being improved over time.</p>
       </div>
     </div>
   </template>

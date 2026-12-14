@@ -26,6 +26,28 @@
   const MAX_BOOKMARKS = 40;
   const LOADING_SAFETY_MS = 30000;
 
+  // The Browser's own pages. The address bar shows them as bsmsweb://<name>.
+  const INTERNAL_PREFIX = 'bsmsweb://';
+  const INTERNAL_PAGES = {
+    newtab: { title: 'New tab', template: 'homeTemplate' },
+    settings: { title: 'Settings', template: 'settingsTemplate' },
+    usage: { title: 'Usage', template: 'usageTemplate' },
+    history: { title: 'History', template: 'historyTemplate' },
+    info: { title: 'About', template: 'infoTemplate' }
+  };
+
+  // The search engines the user can pick in Settings. The typed words take the
+  // place of %s.
+  const SEARCH_ENGINES = [
+    { id: 'google', name: 'Google', search: 'https://www.google.com/search?q=%s', icon: 'https://www.google.com/favicon.ico', color: '#4285f4' },
+    { id: 'bing', name: 'Bing', search: 'https://www.bing.com/search?q=%s', icon: 'https://www.bing.com/favicon.ico', color: '#00809d' },
+    { id: 'duckduckgo', name: 'DuckDuckGo', search: 'https://duckduckgo.com/?q=%s', icon: 'https://duckduckgo.com/favicon.ico', color: '#de5833' },
+    { id: 'brave', name: 'Brave Search', search: 'https://search.brave.com/search?q=%s', icon: 'https://brave.com/favicon.ico', color: '#fb542b' },
+    { id: 'ecosia', name: 'Ecosia', search: 'https://www.ecosia.org/search?q=%s', icon: 'https://www.ecosia.org/favicon.ico', color: '#2f9e44' },
+    { id: 'startpage', name: 'Startpage', search: 'https://www.startpage.com/sp/search?query=%s', icon: 'https://www.startpage.com/favicon.ico', color: '#6573ff' },
+    { id: 'yahoo', name: 'Yahoo', search: 'https://search.yahoo.com/search?p=%s', icon: 'https://www.yahoo.com/favicon.ico', color: '#6001d2' }
+  ];
+
   const shell = $('browserShell');
   const tabList = $('tabList');
   const tabViews = $('tabViews');
@@ -58,7 +80,7 @@
   let tabSeq = 0;
   let bookmarks = readJson(KEYS.bookmarks, []);
   let history = readJson(KEYS.history, []);
-  let settings = Object.assign({ bookmarksBar: true }, readJson(KEYS.settings, {}));
+  let settings = Object.assign({ bookmarksBar: true, searchEngine: 'google' }, readJson(KEYS.settings, {}));
   let saveTimer = null;
   let toastTimer = null;
   let storageTimer = null;
@@ -133,7 +155,55 @@
     } catch { return false; }
   }
 
+  function isInternal(address) {
+    return String(address || '').toLowerCase().startsWith(INTERNAL_PREFIX);
+  }
+
+  function internalKey(address) {
+    if (!isInternal(address)) return '';
+    const name = String(address).slice(INTERNAL_PREFIX.length).replace(/\/+$/, '').toLowerCase();
+    return Object.prototype.hasOwnProperty.call(INTERNAL_PAGES, name) ? name : '';
+  }
+
+  function engineById(id) {
+    return SEARCH_ENGINES.find(engine => engine.id === id) || SEARCH_ENGINES[0];
+  }
+
+  function currentEngine() {
+    return engineById(settings.searchEngine);
+  }
+
+  function searchUrl(words) {
+    return currentEngine().search.replace('%s', encodeURIComponent(words));
+  }
+
+  // Typed words are a website address only when they look like one. Anything
+  // else, such as a question, becomes a search.
+  function looksLikeAddress(text) {
+    const value = String(text || '').trim();
+    if (!value || /\s/.test(value)) return false;
+    if (/^https?:\/\//i.test(value)) return true;
+    if (/^localhost(:\d+)?(\/|$)/i.test(value)) return true;
+    if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$)/.test(value)) return true;
+    const host = value.split(/[/?#]/)[0];
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?$/i.test(host)) return false;
+    const last = host.split(':')[0].split('.').pop().toLowerCase();
+    return /^[a-z]{2,24}$/.test(last);
+  }
+
+  // Turns what the user typed into a Browser page, a website or a search.
+  function parseInput(value) {
+    const text = String(value || '').trim();
+    if (!text) throw new Error('Type a website address or a search.');
+    const page = internalKey(text);
+    if (page) return { kind: 'internal', url: INTERNAL_PREFIX + page };
+    if (looksLikeAddress(text)) return { kind: 'url', url: normalizeAddress(text) };
+    return { kind: 'search', url: searchUrl(text) };
+  }
+
   function titleFor(address) {
+    const page = internalKey(address);
+    if (page) return INTERNAL_PAGES[page].title;
     try {
       const url = new URL(address);
       const host = url.hostname.replace(/^www\./, '');
@@ -253,6 +323,7 @@
       history: [],
       index: -1,
       frame: null,
+      pages: {},
       loaded: false,
       blocked: false
     };
@@ -269,6 +340,7 @@
     tab.view = view;
     tab.home = home;
     tab.blockedView = blocked;
+    wirePage(tab, 'newtab', home);
     tab.loader = pageLoader;
     tab.loaderBar = pageLoaderBar;
     tab.loading = false;
@@ -297,6 +369,202 @@
     tab.view.append(frame);
     tab.frame = frame;
     return frame;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Browser pages (bsmsweb://)                                        */
+  /* ---------------------------------------------------------------- */
+
+  // A Browser page is built the first time a tab shows it, so a tab that never
+  // opens Settings does not carry its markup.
+  function pageView(tab, key) {
+    if (key === 'newtab') return tab.home;
+    if (tab.pages[key]) return tab.pages[key];
+    const template = $(INTERNAL_PAGES[key].template);
+    if (!template) return null;
+    const view = template.content.firstElementChild.cloneNode(true);
+    view.hidden = true;
+    tab.view.append(view);
+    tab.pages[key] = view;
+    wirePage(tab, key, view);
+    return view;
+  }
+
+  function hideTabViews(tab) {
+    if (tab.home) tab.home.hidden = true;
+    if (tab.blockedView) tab.blockedView.hidden = true;
+    if (tab.limitView) tab.limitView.hidden = true;
+    for (const key of Object.keys(tab.pages)) tab.pages[key].hidden = true;
+  }
+
+  function showInternal(tab, address, record = true) {
+    const key = internalKey(address);
+    if (!key) return;
+    const view = pageView(tab, key);
+    if (!view) return;
+
+    finishLoading(tab);
+    if (tab.frame) { tab.frame.removeAttribute('src'); tab.frame.hidden = true; }
+    hideTabViews(tab);
+    view.hidden = false;
+
+    tab.url = INTERNAL_PREFIX + key;
+    tab.title = INTERNAL_PAGES[key].title;
+    tab.icon = '';
+    tab.blocked = false;
+    tab.loaded = true;
+
+    if (key === 'newtab') { fillHome(tab); paintHomeEngines(); }
+    else if (key === 'history') renderHistory();
+    else if (key === 'usage') { paintUsage(); watchUsage(); refreshUsage(); }
+    else if (key === 'settings') { renderEngines(); applySettings(); }
+
+    if (record) {
+      tab.history = tab.history.slice(0, tab.index + 1);
+      if (tab.history[tab.history.length - 1] !== tab.url) tab.history.push(tab.url);
+      tab.index = tab.history.length - 1;
+    } else if (tab.index === -1) {
+      tab.history = [tab.url];
+      tab.index = 0;
+    }
+
+    updateTabLabel(tab);
+    if (tab.id === activeId) {
+      renderAddress(tab.url);
+      updateChrome();
+    }
+    scheduleSave();
+  }
+
+  // The header buttons open a Browser page. A website stays open in its tab, so
+  // the page does not have to load again.
+  function openInternal(key) {
+    const tab = activeTab();
+    if (tab && (isInternal(tab.url) || !tab.url)) {
+      showInternal(tab, INTERNAL_PREFIX + key, true);
+      return;
+    }
+    const fresh = createTab();
+    activateTab(fresh.id);
+    showInternal(fresh, INTERNAL_PREFIX + key, true);
+  }
+
+  function runSearch(tab, words) {
+    const text = String(words || '').trim();
+    if (!text) return;
+    const target = tab || activeTab() || createTab();
+    navigate(target, text).catch(error => notify(error.message));
+  }
+
+  function setSearchEngine(id) {
+    const engine = engineById(id);
+    settings.searchEngine = engine.id;
+    writeJson(KEYS.settings, settings);
+    renderEngines();
+    paintHomeEngines();
+    notify('Search engine set to ' + engine.name + '.');
+  }
+
+  // Every Settings page lists the engines with their name and icon.
+  function renderEngines() {
+    const chosen = currentEngine();
+    for (const list of document.querySelectorAll('[data-setting="engines"]')) {
+      list.replaceChildren();
+      for (const item of SEARCH_ENGINES) {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'engine-option';
+        option.dataset.engine = item.id;
+        option.setAttribute('role', 'radio');
+        option.setAttribute('aria-checked', item.id === chosen.id ? 'true' : 'false');
+        option.classList.toggle('is-on', item.id === chosen.id);
+
+        const mark = document.createElement('span');
+        mark.className = 'engine-mark';
+        mark.style.setProperty('--engine-color', item.color);
+        mark.textContent = item.name.charAt(0);
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = iconUrlFor(item.icon);
+        img.addEventListener('error', () => img.remove(), { once: true });
+        mark.append(img);
+
+        const name = document.createElement('span');
+        name.className = 'engine-name';
+        name.textContent = item.name;
+
+        const check = document.createElement('span');
+        check.className = 'engine-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 13 4 4 10-10"/></svg>';
+
+        option.append(mark, name, check);
+        list.append(option);
+      }
+    }
+  }
+
+  // The new tab search bar shows the chosen engine's icon.
+  function paintHomeEngines() {
+    const engine = currentEngine();
+    for (const box of document.querySelectorAll('[data-home-engine]')) {
+      box.replaceChildren();
+      box.title = engine.name;
+      box.style.setProperty('--engine-color', engine.color);
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = iconUrlFor(engine.icon);
+      img.addEventListener('error', () => {
+        img.remove();
+        box.textContent = engine.name.charAt(0);
+      }, { once: true });
+      box.append(img);
+    }
+  }
+
+  function wirePage(tab, key, view) {
+    if (key === 'newtab') {
+      const form = view.querySelector('.home-search');
+      const field = view.querySelector('.home-search-input');
+      if (form && field) {
+        form.addEventListener('submit', event => {
+          event.preventDefault();
+          runSearch(tab, field.value);
+        });
+      }
+      return;
+    }
+    if (key === 'settings') {
+      const toggle = view.querySelector('[data-setting="bookmarksBar"]');
+      if (toggle) {
+        toggle.addEventListener('change', event => {
+          settings.bookmarksBar = Boolean(event.target.checked);
+          writeJson(KEYS.settings, settings);
+          applySettings();
+        });
+      }
+      const list = view.querySelector('[data-setting="engines"]');
+      if (list) {
+        list.addEventListener('click', event => {
+          const option = event.target.closest('[data-engine]');
+          if (option) setSearchEngine(option.dataset.engine);
+        });
+      }
+      return;
+    }
+    if (key === 'history') {
+      const clear = view.querySelector('[data-history="clear"]');
+      if (clear) clear.addEventListener('click', clearHistory);
+      const rows = view.querySelector('[data-history="rows"]');
+      if (rows) {
+        rows.addEventListener('click', event => {
+          const row = event.target.closest('.history-item');
+          if (!row || !row.dataset.url) return;
+          const target = tabById(activeId) || tab;
+          navigate(target, row.dataset.url).catch(error => notify(error.message));
+        });
+      }
+    }
   }
 
   /* ---------------------------------------------------------------- */
@@ -471,7 +739,9 @@
     updateChrome();
 
     if (!tab.url) {
-      fillHome(tab);
+      showInternal(tab, INTERNAL_PREFIX + 'newtab', false);
+    } else if (isInternal(tab.url)) {
+      showInternal(tab, tab.url, false);
     } else if (!tab.loaded && !tab.blocked) {
       navigate(tab, tab.url, { record: 'none' }).catch(error => {
         notify(error.message);
@@ -510,7 +780,14 @@
 
   async function navigate(tab, address, options = {}) {
     const record = options.record || 'push';
-    const normalized = normalizeAddress(address);
+    const target = parseInput(address);
+
+    if (target.kind === 'internal') {
+      showInternal(tab, target.url, record !== 'none');
+      return;
+    }
+
+    const normalized = target.url;
 
     if (isBsmsWebAddress(normalized)) {
       showBlocked(tab, normalized, record !== 'none');
@@ -555,8 +832,7 @@
     tab.icon = '';
     tab.blocked = false;
     tab.loaded = true;
-    tab.home.hidden = true;
-    tab.blockedView.hidden = true;
+    hideTabViews(tab);
     frame.hidden = false;
     startLoading(tab);
     frame.src = pageUrl.href;
@@ -592,7 +868,7 @@
       tab.frame.removeAttribute('src');
       tab.frame.hidden = true;
     }
-    tab.home.hidden = true;
+    hideTabViews(tab);
     tab.blockedView.hidden = false;
     const line = tab.blockedView.querySelector('.blocked-url');
     if (line) line.textContent = address;
@@ -664,7 +940,9 @@
 
   function reloadTab() {
     const tab = activeTab();
-    if (!tab || !tab.url || tab.blocked) return;
+    if (!tab || !tab.url) return;
+    if (isInternal(tab.url)) { showInternal(tab, tab.url, false); return; }
+    if (tab.blocked) return;
     navigate(tab, tab.url, { record: 'none', bust: true }).catch(error => notify(error.message));
   }
 
@@ -762,7 +1040,7 @@
   // The site's own title is used when the frame knows it, so the history list
   // reads like the pages themselves.
   function recordVisit(url, title) {
-    if (!url || isBsmsWebAddress(url)) return;
+    if (!url || isInternal(url) || isBsmsWebAddress(url)) return;
     const name = typeof title === 'string' && title.trim() ? title.trim().slice(0, 90) : '';
     const newest = history[0];
     if (newest && newest.url === url) {
@@ -834,8 +1112,6 @@
   /* History window                                                    */
   /* ---------------------------------------------------------------- */
 
-  const historyModal = $('historyModal');
-
   function whenText(at) {
     const date = new Date(Number(at) || 0);
     if (!at || Number.isNaN(date.getTime())) return '';
@@ -848,49 +1124,35 @@
   }
 
   function renderHistory() {
-    const rows = $('historyRows');
-    if (!rows) return;
-    rows.replaceChildren();
-    const summary = $('historySummary');
-    if (summary) {
-      summary.textContent = history.length
-        ? history.length + (history.length === 1 ? ' page visited.' : ' pages visited.')
-        : 'No pages yet. Pages you open show up here.';
+    const label = history.length
+      ? history.length + (history.length === 1 ? ' page visited.' : ' pages visited.')
+      : 'No pages yet. Pages you open show up here.';
+    for (const summary of document.querySelectorAll('[data-history="summary"]')) summary.textContent = label;
+    for (const clear of document.querySelectorAll('[data-history="clear"]')) clear.disabled = history.length === 0;
+
+    for (const rows of document.querySelectorAll('[data-history="rows"]')) {
+      rows.replaceChildren();
+      for (const entry of history) {
+        const row = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'history-item';
+        button.dataset.url = entry.url;
+        button.title = entry.url;
+        const name = document.createElement('span');
+        name.className = 'history-title';
+        name.textContent = entry.title || titleFor(entry.url);
+        const where = document.createElement('span');
+        where.className = 'history-url';
+        where.textContent = shortUrl(entry.url);
+        const when = document.createElement('span');
+        when.className = 'history-time';
+        when.textContent = whenText(entry.at);
+        button.append(name, where, when);
+        row.append(button);
+        rows.append(row);
+      }
     }
-    const clear = $('clearHistoryButton');
-    if (clear) clear.disabled = history.length === 0;
-
-    for (const entry of history) {
-      const row = document.createElement('li');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'history-item';
-      button.dataset.url = entry.url;
-      button.title = entry.url;
-      const name = document.createElement('span');
-      name.className = 'history-title';
-      name.textContent = entry.title || titleFor(entry.url);
-      const where = document.createElement('span');
-      where.className = 'history-url';
-      where.textContent = shortUrl(entry.url);
-      const when = document.createElement('span');
-      when.className = 'history-time';
-      when.textContent = whenText(entry.at);
-      button.append(name, where, when);
-      row.append(button);
-      rows.append(row);
-    }
-  }
-
-  function openHistoryModal() {
-    renderHistory();
-    historyModal.hidden = false;
-    $('historyButton').setAttribute('aria-expanded', 'true');
-  }
-
-  function closeHistoryModal() {
-    historyModal.hidden = true;
-    $('historyButton').setAttribute('aria-expanded', 'false');
   }
 
   function clearHistory() {
@@ -904,7 +1166,7 @@
     const button = $('bookmarkButton');
     if (!button) return;
     const tab = activeTab();
-    const saved = Boolean(tab && tab.url && bookmarks.some(item => item.url === tab.url));
+    const saved = Boolean(tab && tab.url && !isInternal(tab.url) && bookmarks.some(item => item.url === tab.url));
     button.classList.toggle('is-on', saved);
     button.setAttribute('aria-pressed', saved ? 'true' : 'false');
     button.setAttribute('aria-label', saved ? 'Remove bookmark' : 'Bookmark this page');
@@ -914,8 +1176,9 @@
   // The user picks in Settings whether the bookmark bar shows at all.
   function applySettings() {
     bookmarksBar.hidden = !settings.bookmarksBar || bookmarks.length === 0;
-    const toggle = $('bookmarksBarToggle');
-    if (toggle) toggle.checked = Boolean(settings.bookmarksBar);
+    for (const toggle of document.querySelectorAll('[data-setting="bookmarksBar"]')) {
+      toggle.checked = Boolean(settings.bookmarksBar);
+    }
   }
 
   function renderBookmarks() {
@@ -986,7 +1249,7 @@
 
   function toggleBookmark() {
     const tab = activeTab();
-    if (!tab || !tab.url) {
+    if (!tab || !tab.url || isInternal(tab.url)) {
       notify('Open a website before saving a page.');
       return;
     }
@@ -1012,7 +1275,7 @@
   }
 
   function saveState() {
-    const open = tabs.filter(tab => tab.url);
+    const open = tabs.filter(tab => tab.url && !isInternal(tab.url));
     const tidy = open.slice(0, MAX_TABS);
     const active = tidy.findIndex(tab => tab.id === activeId);
     writeJson(KEYS.state, {
@@ -1115,12 +1378,12 @@
 
   form.addEventListener('submit', event => {
     event.preventDefault();
-    let address;
-    try { address = normalizeAddress(input.textContent); }
+    let target;
+    try { target = parseInput(input.textContent); }
     catch (error) { notify(error.message); return; }
 
     const tab = activeTab() || createTab();
-    navigate(tab, address).catch(error => {
+    navigate(tab, target.url).catch(error => {
       notify(error.message);
       if (/sign in/i.test(error.message)) showSignin();
     });
@@ -1322,8 +1585,8 @@
   function showLimit(tab, address, record) {
     clearLoadingTimers(tab);
     if (tab.loading) finishLoading(tab);
-    if (USE_SCRAMJET && tab.frame) tab.frame.hidden = true;
-    else if (tab.blockedView) tab.blockedView.hidden = true;
+    if (tab.frame) tab.frame.hidden = true;
+    hideTabViews(tab);
     if (!tab.limitView) {
       const view = document.createElement('div');
       view.className = 'tab-limit empty-state';
@@ -1335,7 +1598,7 @@
         '<button class="limit-usage-button" type="button">See your usage</button>';
       tab.view.insertBefore(view, tab.view.firstChild);
       tab.limitView = view;
-      view.querySelector('.limit-usage-button').addEventListener('click', openUsageModal);
+      view.querySelector('.limit-usage-button').addEventListener('click', () => openInternal('usage'));
     }
     const reset = tab.limitView.querySelector('.limit-reset');
     if (reset) reset.textContent = usage ? formatResetOnly(usage.resetsAt) : 'midnight';
@@ -1388,8 +1651,6 @@
     } catch { return formatResetOnly(iso); }
   }
 
-  let resetsLabel = null;
-
   function paintUsage() {
     const value = $('usageButtonValue');
     if (!usage) {
@@ -1397,15 +1658,13 @@
       return;
     }
     if (value) value.textContent = formatBytes(usage.used);
-    const used = $('usageUsed');
-    if (used) used.textContent = formatBytes(usage.used);
-    const limit = $('usageLimit');
-    if (limit) limit.textContent = usage.limit > 0 ? formatBytes(usage.limit) : 'no limit';
-    const bar = $('usageMeterBar');
-    const meter = $('usageMeter');
     const percent = Math.max(0, Math.min(100, Number(usage.percent) || 0));
-    if (bar) bar.style.width = percent.toFixed(1) + '%';
-    if (meter) {
+    for (const used of document.querySelectorAll('[data-usage="used"]')) used.textContent = formatBytes(usage.used);
+    for (const limit of document.querySelectorAll('[data-usage="limit"]')) {
+      limit.textContent = usage.limit > 0 ? formatBytes(usage.limit) : 'no limit';
+    }
+    for (const bar of document.querySelectorAll('[data-usage="bar"]')) bar.style.width = percent.toFixed(1) + '%';
+    for (const meter of document.querySelectorAll('[data-usage="meter"]')) {
       meter.setAttribute('aria-valuenow', String(Math.round(percent)));
       meter.setAttribute('aria-valuetext', formatBytes(usage.used) + ' of ' + formatBytes(usage.limit));
       meter.classList.toggle('is-warn', percent >= 80 && !usage.over);
@@ -1416,13 +1675,12 @@
       button.classList.toggle('is-warn', percent >= 80 && !usage.over);
       button.classList.toggle('is-over', Boolean(usage.over));
     }
-    const detail = $('usageDetail');
-    if (detail) {
+    for (const detail of document.querySelectorAll('[data-usage="detail"]')) {
       if (!usage.enabled) detail.textContent = 'There is no daily limit on your account.';
       else if (usage.over) detail.textContent = 'Limit reached. New pages wait until your data starts again.';
       else detail.textContent = formatBytes(usage.remaining) + ' left today (' + Math.round(percent) + '% used).';
     }
-    if (resetsLabel) resetsLabel.textContent = formatReset(usage.resetsAt);
+    for (const resets of document.querySelectorAll('[data-usage="resets"]')) resets.textContent = formatReset(usage.resetsAt);
   }
 
   async function refreshUsage() {
@@ -1454,56 +1712,17 @@
   }
 
   /* ---------------------------------------------------------------- */
-  /* Modals                                                            */
+  /* Header buttons                                                    */
   /* ---------------------------------------------------------------- */
 
-  // The panel names the reset in the user's own clock as well as Eastern time.
-  resetsLabel = $('usageResets');
-
-  const usageModal = $('usageModal');
-  function openUsageModal() {
-    usageModal.hidden = false;
-    $('usageButton').setAttribute('aria-expanded', 'true');
-    watchUsage();
-    refreshUsage();
-  }
-  function closeUsageModal() {
-    usageModal.hidden = true;
-    $('usageButton').setAttribute('aria-expanded', 'false');
-  }
-  $('usageButton').addEventListener('click', openUsageModal);
-  $('closeUsageButton').addEventListener('click', closeUsageModal);
-  $('closeUsageDoneButton').addEventListener('click', closeUsageModal);
-  usageModal.addEventListener('click', event => {
-    if (event.target === usageModal) closeUsageModal();
-  });
+  $('usageButton').addEventListener('click', () => openInternal('usage'));
+  $('historyButton').addEventListener('click', () => openInternal('history'));
+  $('settingsButton').addEventListener('click', () => openInternal('settings'));
+  $('infoButton').addEventListener('click', () => openInternal('info'));
 
   const betaGotItButton = $('betaGotItButton');
   betaGotItButton.addEventListener('click', () => {
     $('betaNotice').hidden = true;
-  });
-
-  const infoModal = $('infoModal');
-  function closeInfoModal() { infoModal.hidden = true; }
-  $('infoButton').addEventListener('click', () => { infoModal.hidden = false; });
-  $('closeInfoButton').addEventListener('click', closeInfoModal);
-  $('closeInfoDoneButton').addEventListener('click', closeInfoModal);
-  infoModal.addEventListener('click', event => {
-    if (event.target === infoModal) closeInfoModal();
-  });
-
-  // History window
-  $('historyButton').addEventListener('click', openHistoryModal);
-  $('closeHistoryButton').addEventListener('click', closeHistoryModal);
-  $('closeHistoryDoneButton').addEventListener('click', closeHistoryModal);
-  $('clearHistoryButton').addEventListener('click', clearHistory);
-  historyModal.addEventListener('click', event => {
-    if (event.target === historyModal) { closeHistoryModal(); return; }
-    const row = event.target.closest('.history-item');
-    if (!row || !row.dataset.url) return;
-    const tab = activeTab() || createTab();
-    navigate(tab, row.dataset.url).catch(error => notify(error.message));
-    closeHistoryModal();
   });
 
   // Save page window
@@ -1518,29 +1737,6 @@
     if (event.target === bookmarkModal) closeBookmarkModal();
   });
 
-  // Settings window
-  const settingsModal = $('settingsModal');
-  function openSettingsModal() {
-    applySettings();
-    settingsModal.hidden = false;
-    $('settingsButton').setAttribute('aria-expanded', 'true');
-  }
-  function closeSettingsModal() {
-    settingsModal.hidden = true;
-    $('settingsButton').setAttribute('aria-expanded', 'false');
-  }
-  $('settingsButton').addEventListener('click', openSettingsModal);
-  $('closeSettingsButton').addEventListener('click', closeSettingsModal);
-  $('closeSettingsDoneButton').addEventListener('click', closeSettingsModal);
-  settingsModal.addEventListener('click', event => {
-    if (event.target === settingsModal) closeSettingsModal();
-  });
-  $('bookmarksBarToggle').addEventListener('change', event => {
-    settings.bookmarksBar = Boolean(event.target.checked);
-    writeJson(KEYS.settings, settings);
-    applySettings();
-  });
-
   window.addEventListener('pagehide', () => {
     clearTimeout(saveTimer);
     saveState();
@@ -1551,12 +1747,14 @@
   /* Start                                                             */
   /* ---------------------------------------------------------------- */
 
+  renderEngines();
+  paintHomeEngines();
   renderBookmarks();
   restoreState();
   focusAddress();
 
   ensureSession()
-    .then(() => { refreshUsage(); watchUsage(); })
+    .then(() => { refreshUsage(); watchUsage(); paintHomeEngines(); renderEngines(); })
     .catch(error => {
       notify(error.message);
       if (/sign in/i.test(error.message)) showSignin();
