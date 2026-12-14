@@ -1,0 +1,27 @@
+# Start the BSMS Web API and keep it running
+[Unit]
+Description=BSMS Web API and browser proxy
+After=network-online.target
+Wants=network-online.target
+# A process that dies young retries, but not forever.
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+[Service]
+Type=simple
+User=bsms
+Group=bsms
+WorkingDirectory=/opt/bsms-web/mac-api
+EnvironmentFile=/etc/bsms-api.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+# The browser proxy opens many sockets and keeps site data in memory.
+LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ExecStopPost=/usr/bin/node /opt/bsms-web/mac-api/deploy/bsms-api-event.js
+
+[Install]
+WantedBy=multi-user.target

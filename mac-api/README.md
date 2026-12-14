@@ -12,6 +12,7 @@ The Mac mini hosts BSMS Web's persistent production JSON database API and media 
 | Public media hostname | `media.bsms-web.com` |
 | Database snapshot | Configured by `BSMS_WEB_DATA_FILE` |
 | Media directory | Configured by `BSMS_WEB_MEDIA_DIR` |
+| Browser state file | `browser-state.json`, next to the snapshot (or `BSMS_WEB_BROWSER_STATE_FILE`) |
 
 Cloudflare Tunnel routes the public API and media hostnames to the local service. Keep the service bound to loopback. Do not expose port 4901 directly to the public internet.
 
@@ -46,6 +47,24 @@ These endpoints require the bearer API key:
 - `DELETE /v1/db?path=/path` — delete a path; deleting the database root is forbidden.
 - `GET /v1/media/:mediaId` and `HEAD /v1/media/:mediaId` — authenticated internal media lookup.
 
+### Browser endpoints
+
+The Browser in the website (`/browser`) uses this service. A BSMS Web session id is changed for a short-lived Browser session token, and every later call sends that token. Each account gets its own cookies, site storage, history, and data count.
+
+- `POST /v1/browser/session` — turns a BSMS Web `sessionId` into a Browser token. Answers `401` when the session does not belong to an account.
+- `GET /v1/browser/page` — fetches one website and returns it to the frame. Subresources send a page ticket in `t`.
+- `POST /v1/browser/ticket` — gives a page ticket for one website host.
+- `POST /v1/browser/stream-ticket` — gives a connection ticket for the Scramjet connection server. It also returns the current data use.
+- `POST /v1/browser/usage` — returns the data used today, the limit, and the reset time.
+- `POST /v1/browser/storage` — saves website `localStorage` and `sessionStorage` for the account.
+- `GET /sj/...` — serves the Scramjet frame files. The file size counts toward the account in the page ticket.
+- `GET /sj/limit-check` — tells a frame whether its account is over the limit.
+- `ws://…/wisp/<connection-ticket>` — the Scramjet connection server. The bytes it sends count toward the account in the ticket.
+
+The daily limit is set by `DAILY_LIMIT_BYTES` in `browser-proxy.js` (5 GB). It resets at midnight, America/New_York. The count is kept in the Browser state file, so it survives a restart. When the limit is reached, a new page gets a `429` page and a new connection is refused.
+
+Browser traffic is checked for private and unsafe addresses before it is fetched, and names are looked up with Cloudflare's 1.1.1.3 resolver.
+
 ## Persistence model
 
 The service keeps a JSON snapshot plus a JSON Lines write-ahead journal. Mutations are serialized, journaled, and synced before they are acknowledged. A snapshot is compacted periodically. This avoids rewriting the full database for every chat message.
@@ -67,6 +86,8 @@ Optional:
 - `BSMS_WEB_PUBLIC_MEDIA_URL`: public media origin; production uses `https://media.bsms-web.com`.
 - `BSMS_WEB_API_BODY_LIMIT`: defaults to `25mb`.
 - `BSMS_WEB_COMPACT_EVERY`: defaults to `1000` journaled mutations.
+- `BSMS_WEB_BROWSER_STATE_FILE`: path to the Browser state file; defaults to `browser-state.json` next to the snapshot.
+- `BSMS_WEB_BROWSER_OPEN`: `true` lets the Browser start without a sign-in. Testing only. Leave it unset in production.
 
 The application API's `BSMS_WEB_API_URL` must point to this service from trusted server-side code. Keep its API key in the same server-side environment. Never expose either setting to browser code.
 

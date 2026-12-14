@@ -30,8 +30,10 @@ jobs:
         shell: bash
         run: |
           set -e
+          # sj/vendor holds third-party browser bundles. They use newer syntax
+          # than Node reads, and they run in the browser, so they are skipped.
           find . \
-            -type d \( -name node_modules -o -name .git \) -prune \
+            -type d \( -name node_modules -o -name .git -o -path './sj/vendor' \) -prune \
             -o -type f -name '*.js' -print0 |
           while IFS= read -r -d '' file; do
             echo "Checking $file"
