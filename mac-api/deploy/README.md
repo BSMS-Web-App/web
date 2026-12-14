@@ -127,6 +127,29 @@ sudo systemctl restart bsms-api
 The browser engine is read from `/opt/bsms-web/sj`, so the same pull updates
 it. No copy step is needed.
 
+## Keep it running alone
+
+A server can stop answering while nobody watches it. The guard finds that and
+repairs it. `setup-vps.sh` installs it. To install it on a server that is
+already set up:
+
+```sh
+ssh ubuntu@YOUR_SERVER_IP
+sudo git -C /opt/bsms-web pull --ff-only
+sudo bash /opt/bsms-web/mac-api/deploy/bsms-guard.sh install
+```
+
+Every minute the timer runs `bsms-guard.sh`. It asks the live address for a
+session and a Wisp answer, the two things the Browser needs for a page. If the
+service is stopped, it starts it. If the service runs but an answer is wrong,
+it pulls `dev1`, installs the packages and restarts the service. It stops
+after three repairs in ten minutes, so a broken server does not restart in a
+loop. The service starts the timer again after every start.
+
+The guard skips work it cannot fix: no network, no API key, or an address that
+does not answer at all (a DNS record or proxy problem). Read its log with
+`journalctl -u bsms-api-guard`.
+
 ## Costs
 
 Oracle Always Free has no monthly fee and 10 TB out per month. The only risk is

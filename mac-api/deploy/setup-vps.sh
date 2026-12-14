@@ -89,6 +89,7 @@ ENV
 fi
 
 chown -R bsms:bsms "$APP_DIR"
+chmod 755 "$APP_DIR/mac-api/deploy/bsms-api-event.sh" "$APP_DIR/mac-api/deploy/bsms-guard.sh"
 
 echo "== 6/8 Service =="
 install -m 644 "$APP_DIR/mac-api/deploy/bsms-api.service" /etc/systemd/system/bsms-api.service
@@ -102,6 +103,12 @@ if ! systemctl is-active --quiet bsms-api; then
   exit 1
 fi
 echo "API is running on 127.0.0.1:$PORT"
+
+# The guard checks the live addresses every minute and repairs the service by
+# itself, so the Browser keeps working when no one is watching the server.
+echo "== Service guard =="
+DOMAIN="$DOMAIN" WEBSITE="${WEBSITE:-https://dev1.bsms-web.com}" PORT="$PORT" APP_DIR="$APP_DIR" \
+  BRANCH="$BRANCH" bash "$APP_DIR/mac-api/deploy/bsms-guard.sh" install || true
 
 echo "== 7/8 Caddy with automatic HTTPS =="
 if ! command -v caddy >/dev/null 2>&1; then
