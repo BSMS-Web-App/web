@@ -140,7 +140,7 @@ sudo bash /opt/bsms-web/mac-api/deploy/bsms-guard.sh install
 ```
 
 Every minute the timer runs `bsms-guard.sh`. It asks the live address for a
-session and a Wisp answer, the two things the Browser needs for a page. If the
+session and for one page through the proxy, the two things the Browser needs. If the
 service is stopped, it starts it. If the service runs but an answer is wrong,
 it pulls `dev1`, installs the packages and restarts the service. It stops
 after three repairs in ten minutes, so a broken server does not restart in a

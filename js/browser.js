@@ -80,7 +80,9 @@
   let tabSeq = 0;
   let bookmarks = readJson(KEYS.bookmarks, []);
   let history = readJson(KEYS.history, []);
-  let settings = Object.assign({ bookmarksBar: true, searchEngine: 'google' }, readJson(KEYS.settings, {}));
+  // DuckDuckGo is the first pick: it has no robot check, so a typed search
+  // opens on the first try. The user can pick Google in Settings.
+  let settings = Object.assign({ bookmarksBar: true, searchEngine: 'duckduckgo' }, readJson(KEYS.settings, {}));
   let saveTimer = null;
   let toastTimer = null;
   let storageTimer = null;
@@ -522,6 +524,45 @@
     }
   }
 
+  // Some websites, Google among them, stop a page from a shared proxy address
+  // with a robot check. The site then draws nothing, and the tab would stay
+  // white. After a few seconds of an empty frame, say why instead.
+  const BLANK_WAIT_MS = 7000;
+
+  function frameIsBlank(tab) {
+    const element = tab.frame;
+    if (!element || element.hidden) return false;
+    let inner = element;
+    try {
+      if (!inner.contentDocument) inner = element.querySelector('iframe');
+      if (!inner) return false;
+      const doc = inner.contentDocument;
+      if (!doc || doc.readyState === 'loading') return false;
+      if (!doc.body || !doc.body.children.length) return true;
+      const text = String(doc.body.innerText || '').replace(/\s+/g, '');
+      const media = doc.querySelector('img, svg, video, canvas');
+      return text.length < 2 && !media;
+    } catch {
+      // Another address is not readable here, which means there is content.
+      return false;
+    }
+  }
+
+  function watchBlankFrame(tab) {
+    clearTimeout(tab.blankTimer);
+    tab.blankTimer = setTimeout(() => {
+      tab.blankTimer = null;
+      // Only the page the user is looking at, and only while it is empty.
+      if (tab.id !== activeId || !tab.url || tab.blocked || isInternal(tab.url)) return;
+      if (tab.loading) { watchBlankFrame(tab); return; }
+      if (!frameIsBlank(tab)) return;
+      let host = tab.url;
+      try { host = new URL(tab.url).hostname.replace(/^www\./, ''); } catch {}
+      showBlocked(tab, tab.url, false,
+        'The site did not draw a page. ' + host + ' may ask for a robot check, and that check cannot run here. Try the same search with the address bar, or open another website.');
+    }, BLANK_WAIT_MS);
+  }
+
   function wirePage(tab, key, view) {
     if (key === 'newtab') {
       const form = view.querySelector('.home-search');
@@ -836,6 +877,7 @@
     frame.hidden = false;
     startLoading(tab);
     frame.src = pageUrl.href;
+    watchBlankFrame(tab);
 
     if (record === 'push') {
       tab.history = tab.history.slice(0, tab.index + 1);
@@ -857,8 +899,10 @@
     scheduleSave();
   }
 
-  function showBlocked(tab, address, addToHistory = true) {
+  function showBlocked(tab, address, addToHistory = true, reason = '') {
     finishLoading(tab);
+    clearTimeout(tab.blankTimer);
+    tab.blankTimer = null;
     tab.url = address;
     tab.title = titleFor(address);
     tab.icon = '';
@@ -872,6 +916,9 @@
     tab.blockedView.hidden = false;
     const line = tab.blockedView.querySelector('.blocked-url');
     if (line) line.textContent = address;
+    // A host that refused the page says why, instead of a white frame.
+    const why = tab.blockedView.querySelector('.blocked-reason');
+    if (why) { why.textContent = reason; why.hidden = !reason; }
 
     if (addToHistory) {
       tab.history = tab.history.slice(0, tab.index + 1);
@@ -919,6 +966,7 @@
     if (tab.id === activeId) {
       renderAddress(normalized);
       updateChrome();
+      watchBlankFrame(tab);
     }
     recordVisit(normalized, tab.title);
     scheduleSave();

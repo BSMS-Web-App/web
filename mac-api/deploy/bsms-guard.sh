@@ -9,7 +9,7 @@
 # A timer runs the same file every minute. Each run asks the live addresses for
 # two things the Browser needs:
 #   1. a session from POST /v1/browser/session
-#   2. a Wisp answer from /wisp/
+#   2. a page from GET /v1/browser/page for one small website
 # If the service is stopped, it is started. If the service is up but a check
 # fails, it is pulled to the latest dev1 code, its packages are installed, and
 # it is restarted. A machine with no API key, no website or no network is left
@@ -25,6 +25,9 @@ PORT="${PORT:-4901}"
 APP_DIR="${APP_DIR:-/opt/bsms-web}"
 BRANCH="${BRANCH:-dev1}"
 API_KEY="${API_KEY:-$(sed -n 's/^BSMS_WEB_API_KEY=//p' /etc/bsms-api.env 2>/dev/null)}"
+# A page that is small and always answers. The last run keeps its session.
+TEST_URL="${TEST_URL:-https://example.com/}"
+SESSION_FILE="${SESSION_FILE:-/var/lib/bsms-guard/session}"
 GUARD_DIR=/var/lib/bsms-guard
 MAX_RESTARTS=3
 WINDOW=600
@@ -39,6 +42,34 @@ fi
 
 http_code() {
   curl -s -o /dev/null -m 15 -w '%{http_code}' "$@" || echo "000"
+}
+
+# Ask the live API for a session, and keep the token for the page check.
+session_token() {
+  local body
+  body=$(curl -s -m 20 -X POST "https://$DOMAIN/v1/browser/session" \
+    -H 'Content-Type: text/plain' -H "Origin: $WEBSITE" --data '{}' 2>/dev/null) || return 1
+  echo "$body" | sed -n 's/.*"token":"\([^"]*\)".*/\1/p'
+}
+
+# GET a page through the proxy with the newest session token.
+page_code() {
+  local token
+  token=$(cat "$SESSION_FILE" 2>/dev/null || true)
+  [ -n "$token" ] || return 1
+  http_code "https://$DOMAIN/v1/browser/page?url=$(printf %s "$TEST_URL" | sed 's/:/%3A/g; s#/#%2F#g')&token=$token"
+}
+
+# The two answers the Browser needs, as one line.
+check_browser() {
+  local session_code token
+  session_code=$(http_code -X POST "https://$DOMAIN/v1/browser/session" \
+    -H 'Content-Type: text/plain' -H "Origin: $WEBSITE" --data '{}')
+  SESSION_CODE="$session_code"
+  if [ "$session_code" != "200" ]; then PAGE_CODE="$session_code"; return; fi
+  token=$(session_token || true)
+  if [ -n "$token" ]; then echo "$token" > "$SESSION_FILE"; fi
+  PAGE_CODE=$(page_code || echo "000")
 }
 
 # --- The guards themselves -------------------------------------------------
@@ -137,21 +168,21 @@ if [ "$service_state" != "active" ]; then
 fi
 
 # The live addresses must answer, not only the port on this machine.
-session_code=$(http_code -X POST "https://$DOMAIN/v1/browser/session" \
-  -H 'Content-Type: text/plain' -H "Origin: $WEBSITE" --data '{}')
-wisp_code=$(http_code "https://$DOMAIN/wisp/")
-if [ "$session_code" = "200" ] && [ "$wisp_code" != "404" ] && [ "$wisp_code" != "000" ] && [ "$wisp_code" -lt 500 ]; then
+SESSION_CODE=""; PAGE_CODE=""
+check_browser
+session_code="$SESSION_CODE"; page_code="$PAGE_CODE"
+if [ "$session_code" = "200" ] && [ "$page_code" = "200" ]; then
   exit 0
 fi
 
 # An address that does not answer at all is a DNS or proxy problem, not code.
-if [ "$session_code" = "000" ] && [ "$wisp_code" = "000" ]; then
+if [ "$session_code" = "000" ] && [ "$page_code" = "000" ]; then
   say "https://$DOMAIN does not answer. Check the DNS record and the proxy."
   exit 0
 fi
 
 n=$(count_restart)
-say "The Browser is broken (session $session_code, wisp $wisp_code). Repair it (try $n)."
+say "The Browser is broken (session $session_code, page $page_code). Repair it (try $n)."
 cd "$APP_DIR" || exit 1
 if [ -d "$APP_DIR/.git" ]; then
   git -C "$APP_DIR" fetch origin "$BRANCH" --quiet && git -C "$APP_DIR" checkout "$BRANCH" --quiet \
@@ -165,8 +196,6 @@ systemctl daemon-reload
 systemctl reset-failed bsms-api >/dev/null 2>&1
 systemctl restart bsms-api
 sleep 8
-session_code=$(http_code -X POST "https://$DOMAIN/v1/browser/session" \
-  -H 'Content-Type: text/plain' -H "Origin: $WEBSITE" --data '{}')
-wisp_code=$(http_code "https://$DOMAIN/wisp/")
-say "After the repair: session $session_code, wisp $wisp_code."
+check_browser
+say "After the repair: session $SESSION_CODE, page $PAGE_CODE."
 systemctl start bsms-api-guard.timer >/dev/null 2>&1
