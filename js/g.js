@@ -43,15 +43,18 @@ function initGridSize(){columns=readColumns();if(!gridSize)return;gridSize.repla
 function safeId(v){return String(v||"").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,80)}
 function sessionId(){return (localStorage.getItem("session_id")||"").trim()}
 function favKey(){return FAV_PREFIX+"u_"+safeId(auth&&auth.uid)}
-function readFavorites(){favorites=new Set();if(!signedIn)return;try{const raw=localStorage.getItem(favKey());const list=raw?JSON.parse(raw):[];if(Array.isArray(list))list.forEach(id=>{if(typeof id==="string"&&id)favorites.add(id)})}catch(e){console.warn("[BSMS Web :: Game Vault] Could not read favorites",e)}}
+function readFavorites(){favorites=new Set();if(!signedIn||!auth||!auth.uid)return;try{const raw=localStorage.getItem(favKey());const list=raw?JSON.parse(raw):[];if(Array.isArray(list))list.forEach(id=>{if(typeof id==="string"&&id)favorites.add(id)})}catch(e){console.warn("[BSMS Web :: Game Vault] Could not read favorites",e)}}
 function saveFavoritesCache(){if(!signedIn)return;try{localStorage.setItem(favKey(),JSON.stringify(Array.from(favorites)))}catch(e){console.warn("[BSMS Web :: Game Vault] Could not cache favorites",e)}}
 function notify(text){let el=document.getElementById("favToast");if(!el){el=document.createElement("div");el.id="favToast";el.className="fav-toast";el.setAttribute("role","status");document.body.append(el)}el.textContent=text;el.classList.add("show");clearTimeout(el._timer);el._timer=setTimeout(()=>{el.classList.remove("show")},4000)}
 
 async function loadFavorites(){
   if(!signedIn)return;
   try{
-    const res=await fetch(FAV_API,{headers:{"X-Session-ID":sessionId(),"X-UID":safeId(auth.uid)},cache:"no-store"});
-    if(!res.ok)return;
+    const who=safeId(auth&&auth.uid);
+    const res=await fetch(FAV_API,{headers:{"X-Session-ID":sessionId(),"X-UID":who},cache:"no-store"});
+    // A newer sign-in replaced this one, so this answer is for the wrong account.
+    if(who!==safeId(auth&&auth.uid))return;
+    if(!res.ok){if(res.status===401){favLoadedFor="";notify("Sign in again to load your favorite games.")}return}
     const data=await res.json().catch(()=>({}));
     if(!Array.isArray(data.favorites))return;
     favorites=new Set(data.favorites.filter(id=>typeof id==="string"&&id));
@@ -61,14 +64,22 @@ async function loadFavorites(){
 }
 
 function persistFavorites(){
-  if(!signedIn)return;
+  const who=safeId(auth&&auth.uid);
+  if(!signedIn||!who)return;
+  // Send a copy of the list now, so a later toggle cannot change this request.
   const ids=Array.from(favorites);
   favQueue=favQueue.then(async()=>{
     try{
-      const res=await fetch(FAV_API,{method:"PUT",headers:{"Content-Type":"application/json","X-Session-ID":sessionId(),"X-UID":safeId(auth.uid)},body:JSON.stringify({favorites:ids})});
-      if(!res.ok){const data=await res.json().catch(()=>({}));throw Error(data.error||"Favorites could not be saved.")}
+      const res=await fetch(FAV_API,{method:"PUT",headers:{"Content-Type":"application/json","X-Session-ID":sessionId(),"X-UID":who},body:JSON.stringify({favorites:ids})});
+      if(!res.ok){
+        const data=await res.json().catch(()=>({}));
+        // Do not revert another account's list onto this page.
+        if(who!==safeId(auth&&auth.uid))return;
+        throw Error(data.error||"Favorites could not be saved.");
+      }
       lastSaved=new Set(ids);
     }catch(e){
+      if(who!==safeId(auth&&auth.uid))return;
       favorites=new Set(lastSaved);
       saveFavoritesCache();
       if(games.length)render();
@@ -102,7 +113,8 @@ function readAuth(){
 user.addEventListener("click",()=>{if(!auth||!auth.loggedIn){location.href="/accounts#signup";return}document.getElementById("accPopupName").textContent=auth.displayName||auth.username||"Account";document.getElementById("accPopupUser").textContent=auth.username||"";const a=document.getElementById("accPopupAvatar");a.replaceChildren();if(auth.pfp){const i=document.createElement("img");i.src=auth.pfp;i.alt="";i.style.cssText="width:100%;height:100%;object-fit:cover";a.append(i)}else a.textContent=String(auth.displayName||auth.username||"?").charAt(0).toUpperCase();document.getElementById("accountPopup").classList.add("show")});
 addEventListener("storage",e=>{if(e.key===key)readAuth();else if(e.key===favKey()&&signedIn){readFavorites();render()}});
 readAuth();
-function slug(g){try{const p=new URL(g.launchUrl).pathname.split("/misc/")[1];if(p)return p.split("/")[0].toLowerCase()}catch{}return String(g.name||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")}
+// Game ids must match the server rule: letters, digits, underscore and hyphen only.
+function slug(g){try{const p=new URL(g.launchUrl).pathname.split("/misc/")[1];if(p)return p.split("/")[0].toLowerCase().replace(/[^a-z0-9_-]/g,"").slice(0,120)}catch{}return String(g.name||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,120)}
 function cdn(v){return String(v||"").replace(/^https:\/\/raw\.githubusercontent\.com\/55gms\/(55GMS|assets)\/([^/]+)\/(.+)$/i,"https://cdn.jsdelivr.net/gh/55gms/$1@$2/$3")}
 function drawFilters(){filters.replaceChildren();if(signedIn){const fav=document.createElement("button");fav.type="button";fav.className="az-btn fav-filter-btn"+(letter==="Favorites"?" active":"");fav.textContent="★ Favorites";fav.setAttribute("aria-pressed",letter==="Favorites"?"true":"false");fav.onclick=()=>{letter="Favorites";drawFilters();render()};filters.append(fav)}["All",..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].forEach(c=>{const b=document.createElement("button");b.type="button";b.className="az-btn"+(letter===c?" active":"");b.textContent=c;b.onclick=()=>{letter=c;drawFilters();render()};filters.append(b)})}
 function drawEmpty(text){const e=document.createElement("div");e.className="games-empty";e.textContent=text;grid.append(e)}
