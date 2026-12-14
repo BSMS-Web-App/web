@@ -14,8 +14,8 @@
   <link rel="apple-touch-icon" href="/img/app-icon.png">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
   <link rel="stylesheet" href="/css/styles.css">
-  <link rel="stylesheet" href="/css/browser.css?v=20261214b">
-  <script defer src="/js/browser.js?v=20261214b"></script>
+  <link rel="stylesheet" href="/css/browser.css?v=20261214c">
+  <script defer src="/js/browser.js?v=20261214c"></script>
   <!-- Ban Check Enforcer -->
   <script src="/js/ban-check.js"></script>
 
@@ -47,6 +47,10 @@
           </button>
           <button id="settingsButton" class="icon-button" type="button" aria-label="Settings" title="Settings">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          </button>
+          <button id="consoleButton" class="icon-button console-button" type="button" aria-label="Show console errors" title="Console errors" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 8 4 4-4 4M12 16h6"/></svg>
+            <span class="console-count" id="consoleCount" hidden>0</span>
           </button>
           <button id="infoButton" class="icon-button info-button" type="button" aria-label="About BSMS Web Browser" title="About this browser">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
@@ -102,6 +106,16 @@
     </section>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <section id="consolePanel" class="console-panel" aria-label="Console errors" hidden>
+      <div class="console-head">
+        <strong>Console errors</strong>
+        <span class="console-note" id="consoleNote">Errors from this page and the website are listed here.</span>
+        <button id="consoleClear" class="console-action" type="button">Clear</button>
+        <button id="consoleClose" class="console-action" type="button" aria-label="Close console">Close</button>
+      </div>
+      <ol class="console-list" id="consoleList"></ol>
+    </section>
 
     <div id="betaNotice" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="betaTitle" aria-describedby="betaDescription">
       <div class="modal-card beta-modal">

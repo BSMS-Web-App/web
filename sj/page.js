@@ -61,6 +61,45 @@
     try { window.parent.postMessage(body, '*'); } catch {}
   }
 
+  // Errors and warnings from the site are sent to the Browser page, which
+  // lists them in its console panel. Without this they stay in this frame.
+  function sendConsole(level, text, where) {
+    const line = String(text === undefined || text === null ? '' : text).trim();
+    if (!line) return;
+    tellParent({ type: 'bsms-browser-console', level, text: line.slice(0, 600), where: String(where || '').slice(0, 160) });
+  }
+
+  (function watchConsole() {
+    for (const kind of ['error', 'warn']) {
+      const original = console[kind].bind(console);
+      console[kind] = (...args) => {
+        sendConsole(kind === 'warn' ? 'warn' : 'error',
+          args.map(value => {
+            if (value instanceof Error) return value.message || String(value);
+            if (typeof value === 'string') return value;
+            try { return JSON.stringify(value); } catch { return String(value); }
+          }).join(' '), '');
+        original(...args);
+      };
+    }
+    window.addEventListener('error', event => {
+      sendConsole('error', event.message || 'Script error',
+        (event.filename || '') + (event.lineno ? ':' + event.lineno : ''));
+    });
+    window.addEventListener('unhandledrejection', event => {
+      const reason = event.reason;
+      sendConsole('error', 'Unhandled promise: ' +
+        (reason instanceof Error ? reason.message : String(reason)), '');
+    });
+    // Failed files, such as a missing stream ticket, are errors too.
+    window.addEventListener('error', event => {
+      const target = event.target;
+      if (!target || target === window || !target.tagName) return;
+      sendConsole('error', 'Could not load ' + (target.src || target.href || target.tagName),
+        target.tagName.toLowerCase());
+    }, true);
+  })();
+
   function normalize(value) {
     const text = String(value || '').trim();
     if (!text) return '';

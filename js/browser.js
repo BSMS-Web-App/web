@@ -1516,6 +1516,102 @@
     });
   });
 
+  /* ---------------------------------------------------------------- */
+  /* Console panel                                                     */
+  /* ---------------------------------------------------------------- */
+
+  // Every error and warning from this page and from the website frame goes in
+  // one list. The frame is on another address, so it sends its lines here.
+  const consolePanel = $('consolePanel');
+  const consoleList = $('consoleList');
+  const consoleCount = $('consoleCount');
+  const consoleButton = $('consoleButton');
+  const CONSOLE_MAX = 200;
+  let consoleLines = 0;
+  let consoleNew = 0;
+
+  function paintConsoleCount() {
+    if (!consoleCount) return;
+    consoleCount.hidden = consoleNew === 0;
+    consoleCount.textContent = consoleNew > 99 ? '99+' : String(consoleNew);
+  }
+
+  function addConsoleLine(kind, text, where) {
+    if (!consoleList) return;
+    const message = String(text === undefined || text === null ? '' : text).trim();
+    if (!message) return;
+    const item = document.createElement('li');
+    item.className = 'console-item' + (kind === 'warn' ? ' is-warn' : kind === 'info' ? ' is-info' : '');
+    const label = document.createElement('span');
+    label.className = 'console-kind';
+    label.textContent = kind.toUpperCase();
+    item.append(label, document.createTextNode(message.slice(0, 600)));
+    if (where) {
+      const place = document.createElement('span');
+      place.className = 'console-where';
+      place.textContent = '  ' + String(where).slice(0, 160);
+      item.append(place);
+    }
+    consoleList.append(item);
+    consoleLines += 1;
+    if (consoleLines > CONSOLE_MAX) {
+      consoleList.firstElementChild.remove();
+      consoleLines -= 1;
+    }
+    consoleList.scrollTop = consoleList.scrollHeight;
+    if (consolePanel && consolePanel.hidden) { consoleNew += 1; paintConsoleCount(); }
+  }
+
+  function setConsoleOpen(open) {
+    if (!consolePanel) return;
+    consolePanel.hidden = !open;
+    consoleButton.setAttribute('aria-pressed', String(open));
+    if (open) { consoleNew = 0; paintConsoleCount(); consoleList.scrollTop = consoleList.scrollHeight; }
+  }
+
+  // Wide text such as an error object is turned into a short line.
+  function textOf(value) {
+    if (value instanceof Error) return value.message || String(value);
+    if (typeof value === 'string') return value;
+    try { return JSON.stringify(value); } catch { return String(value); }
+  }
+
+  if (consolePanel) {
+    consoleButton.addEventListener('click', () => setConsoleOpen(consolePanel.hidden));
+    $('consoleClose').addEventListener('click', () => setConsoleOpen(false));
+    $('consoleClear').addEventListener('click', () => {
+      consoleList.replaceChildren();
+      consoleLines = 0;
+      consoleNew = 0;
+      paintConsoleCount();
+    });
+
+    window.addEventListener('error', event => {
+      const target = event.target;
+      if (target && target !== window && target.tagName) {
+        addConsoleLine('error', 'Could not load ' + (target.src || target.href || target.tagName),
+          target.tagName.toLowerCase());
+        return;
+      }
+      addConsoleLine('error', event.message || 'Script error',
+        (event.filename || '') + (event.lineno ? ':' + event.lineno : ''));
+    }, true);
+
+    window.addEventListener('unhandledrejection', event => {
+      const reason = event.reason;
+      addConsoleLine('error', 'Unhandled promise: ' + textOf(reason), '');
+    });
+
+    // The page's own console calls are shown too.
+    for (const kind of ['error', 'warn']) {
+      const original = console[kind].bind(console);
+      console[kind] = (...args) => {
+        addConsoleLine(kind === 'warn' ? 'warn' : 'error', args.map(textOf).join(' '), '');
+        original(...args);
+      };
+    }
+  }
+
   const appOrigin = (() => { try { return new URL(proxy).origin; } catch { return ''; } })();
   window.addEventListener('message', event => {
     // Messages come from a tab frame. With the Scramjet engine the frame is a
@@ -1532,6 +1628,12 @@
 
     if (data.type === 'bsms-browser-storage') {
       queueStorage(data);
+      return;
+    }
+    // An error or warning line from the framed website.
+    if (data.type === 'bsms-browser-console' && typeof data.text === 'string') {
+      addConsoleLine(data.level === 'warn' ? 'warn' : data.level === 'info' ? 'info' : 'error',
+        data.text, data.where || '');
       return;
     }
     if (data.type === 'bsms-browser-blocked' && typeof data.url === 'string') {
