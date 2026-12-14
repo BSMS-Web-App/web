@@ -210,16 +210,11 @@ mountBrowserProxy(app, {
     );
     let uid = sessionIndex.get(sessionId) || null;
     let account = uid ? database.accounts?.[uid] : null;
+    // A session id must belong to the account itself. Never fall back to
+    // another account, or two users would share one data count.
     if (!isValidForAccount(account)) {
       uid = null;
       account = null;
-      for (const [candidateUid, candidateAccount] of Object.entries(database.accounts || {})) {
-        if (!isValidForAccount(candidateAccount)) continue;
-        uid = candidateUid;
-        account = candidateAccount;
-        sessionIndex.set(sessionId, candidateUid);
-        break;
-      }
     }
     return isValidForAccount(account) ? { uid, account } : null;
   }
