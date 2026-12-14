@@ -908,13 +908,13 @@ html { scroll-padding-top: 100px; }
 /* BETA pill next to the Browser heading -------------------------- */
 .beta-pill {
   display: inline-block;
-  margin-left: 10px;
-  padding: 4px 10px;
+  margin-left: 12px;
+  padding: 6px 14px;
   border: 1px solid rgba(187, 0, 30, .6);
-  border-radius: 20px;
+  border-radius: 22px;
   background: rgba(187, 0, 30, .16);
   color: #ff6b81;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: .12em;
   vertical-align: middle;
