@@ -976,6 +976,7 @@ function clientScript(baseUrl, token, storage) {
   const base = JSON.stringify(baseUrl);
   const tokenJson = JSON.stringify(token);
   const pagePath = JSON.stringify(PAGE_PATH);
+  // A script cannot hold a literal "</script>", so every "<" is escaped.
   const seed = JSON.stringify(storage || { local: {}, session: {} }).replace(/</g, '\\u003c');
   const originJson = JSON.stringify(new URL(baseUrl).origin);
   return `(function(){
@@ -1143,7 +1144,10 @@ function rewriteHtml(html, pageUrl, token, storage) {
     if (css) node.text(rewriteCss(css, pageUrl, token));
   });
 
-  const injection = '<script>' + clientScript(pageUrl, token, storage) + '</script>';
+  // A site can put "</script>" in its own text, and that would end this script
+  // early and break the page. Escape only the "<" that starts a closing tag.
+  const script = clientScript(pageUrl, token, storage).replace(/<\/(script)/gi, String.raw`\u003c/$1`);
+  const injection = '<script>' + script + '</script>';
   if ($('head').length) {
     $('head').prepend(injection);
   } else {
