@@ -271,10 +271,24 @@
   function ensureSession() {
     if (sessionToken) return Promise.resolve(sessionToken);
     if (sessionPromise) return sessionPromise;
+    // A lost connection is common on a slow link, so try one more time.
     sessionPromise = createSession()
+      .catch(error => {
+        if (/sign in/i.test(error.message)) throw error;
+        return new Promise(resolve => setTimeout(resolve, 800)).then(createSession);
+      })
       .then(token => { sessionToken = token; sessionPromise = null; return token; })
       .catch(error => { sessionPromise = null; throw error; });
     return sessionPromise;
+  }
+
+  // The API can forget a session, for example after it restarts. One new
+  // session then loads the page, instead of a 401 for every request.
+  function dropSession() {
+    sessionToken = '';
+    sessionPromise = null;
+    streamTicket = '';
+    tickets.clear();
   }
 
   async function getTicket(tab, address) {
@@ -284,7 +298,11 @@
       const cached = tickets.get(key);
       if (cached && cached.expires > Date.now() + 5000) return cached.ticket;
       const token = await ensureSession();
-      const answer = await postJson(TICKET_URL, { token, url: address });
+      let answer = await postJson(TICKET_URL, { token, url: address });
+      if (answer.status === 401) {
+        dropSession();
+        answer = await postJson(TICKET_URL, { token: await ensureSession(), url: address });
+      }
       if (!answer.ok || !answer.result || !answer.result.ticket) return '';
       const raw = Number(answer.result.expiresIn);
       const lifetime = Number.isFinite(raw) && raw > 0 ? (raw > 100000 ? raw : raw * 1000) : 600000;
@@ -532,6 +550,11 @@
   function frameIsBlank(tab) {
     const element = tab.frame;
     if (!element || element.hidden) return false;
+    // A page from another address cannot be read here, and trying logs a
+    // cross-origin error. Only read a frame from this same address.
+    let src = '';
+    try { src = new URL(element.src || '', location.href).origin; } catch { return false; }
+    if (src !== location.origin) return false;
     let inner = element;
     try {
       if (!inner.contentDocument) inner = element.querySelector('iframe');

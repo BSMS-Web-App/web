@@ -105,7 +105,7 @@ button { -webkit-tap-highlight-color: transparent; }
   font: 700 10px/1.4 var(--mono);
   letter-spacing: .12em;
 }
-.beta-badge, .beta-badge:empty { display: none; }
+.beta-badge:empty { display: none; }
 .beta-badge::before {
   content: '';
   width: 6px;
