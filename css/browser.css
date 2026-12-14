@@ -105,6 +105,7 @@ button { -webkit-tap-highlight-color: transparent; }
   font: 700 10px/1.4 var(--mono);
   letter-spacing: .12em;
 }
+.beta-badge, .beta-badge:empty { display: none; }
 .beta-badge::before {
   content: '';
   width: 6px;
@@ -470,7 +471,7 @@ button { -webkit-tap-highlight-color: transparent; }
   background: #fff;
 }
 .tab-frame[hidden], .tab-home[hidden], .tab-blocked[hidden], .exit-fullscreen-button[hidden], .signin-link[hidden], .favorite-empty[hidden] { display: none; }
-.modal-overlay[hidden] { display: none !important; }
+.modal-overlay[hidden], .modal-overlay.is-closed { display: none !important; }
 
 /* New tab page ------------------------------------------------------- */
 .tab-home,
@@ -989,6 +990,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .browser-shell.reader-fullscreen .bookmarks-bar,
 .browser-shell.reader-fullscreen .page-loader,
 .browser-shell.reader-fullscreen #toast { display: none !important; }
+/* A website can be wider than its slot; keep that width inside the frame. */
+.tab-view { overflow: hidden; }
+
 .browser-shell.reader-fullscreen .content-frame {
   position: fixed;
   inset: 0;

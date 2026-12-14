@@ -1768,10 +1768,20 @@
   $('settingsButton').addEventListener('click', () => openInternal('settings'));
   $('infoButton').addEventListener('click', () => openInternal('info'));
 
-  const betaGotItButton = $('betaGotItButton');
-  betaGotItButton.addEventListener('click', () => {
-    $('betaNotice').hidden = true;
-  });
+  // The beta notice shows once per tab until the user answers it.
+  const BETA_KEY = KEYS.settings + ':beta';
+  const betaNotice = $('betaNotice');
+  function hideBetaNotice() {
+    betaNotice.hidden = true;
+    betaNotice.classList.add('is-closed');
+    try { writeJson(BETA_KEY, true); } catch {}
+  }
+  if (betaNotice) {
+    let answered = false;
+    try { answered = Boolean(readJson(BETA_KEY, false)); } catch {}
+    if (answered) hideBetaNotice();
+    $('betaGotItButton').addEventListener('click', hideBetaNotice);
+  }
 
   // Save page window
   $('closeBookmarkButton').addEventListener('click', closeBookmarkModal);
