@@ -21,7 +21,7 @@ LimitNOFILE=65535
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
-ExecStopPost=/bin/bash /opt/bsms-web/mac-api/deploy/bsms-api-event.sh
+ExecStopPost=/usr/bin/node /opt/bsms-web/mac-api/deploy/bsms-api-event.js
 
 [Install]
 WantedBy=multi-user.target
