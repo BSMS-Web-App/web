@@ -5,8 +5,8 @@ receives, then it uploads to the visitor. The Mac's home line can upload at
 about 1 MB/s (8 to 10 Mbps), so that is the top speed for everyone far away.
 
 A server in a data centre uploads at hundreds of Mbps and costs nothing on a
-free plan. This folder holds what you need: `setup-vps.sh` and
-`bsms-api.service`.
+free plan. This folder holds what you need: `bsms-api.service`,
+`bsms-guard.js`, and `bsms-api-event.js`.
 
 ## The free plans, best first
 
@@ -43,11 +43,19 @@ work.
 
    ```sh
    ssh ubuntu@YOUR_SERVER_IP
-   git clone --depth 1 -b dev1 https://github.com/BSMS-Web-App/web.git ~/web
-   sudo bash ~/web/mac-api/deploy/setup-vps.sh
+   sudo apt update && sudo apt install -y nodejs npm caddy
+   sudo git clone --depth 1 -b dev1 https://github.com/BSMS-Web-App/web.git /opt/bsms-web
+   cd /opt/bsms-web/mac-api && sudo npm install --omit=dev
    ```
 
-   The script asks for one thing: the API key. On the Mac, read it with
+   Then copy `mac-api/deploy/bsms-api.service` to
+   `/etc/systemd/system/bsms-api.service`, put the API key in
+   `/etc/bsms-api.env` as `BSMS_WEB_API_KEY=...`, and run
+   `sudo systemctl enable --now bsms-api`. Caddy sits in front for HTTPS and
+   WebSockets. Open ports 80 and 443 in the server firewall, which Oracle images
+   close by default.
+
+   Read the key on the Mac with
 
    ```sh
    grep BSMS_WEB_API_KEY ~/BSMS-Web/mac-api/.env
@@ -55,12 +63,6 @@ work.
 
    Use the same value. The Vercel project holds the same key, and a different
    key makes every app call answer `401`.
-
-   The script installs Node 22, clones the repo into `/opt/bsms-web`, installs
-   the API packages, starts the service, and puts Caddy in front for HTTPS and
-   WebSockets. It opens ports 80 and 443 in the server firewall, which Oracle
-   images close by default, and it stops with the service log if the API does
-   not start.
 
 6. Point the addresses at the server. In Cloudflare, change two DNS records:
    - `api.bsms-web.com` becomes an **A record** with the server's IP.
@@ -130,16 +132,15 @@ it. No copy step is needed.
 ## Keep it running alone
 
 A server can stop answering while nobody watches it. The guard finds that and
-repairs it. `setup-vps.sh` installs it. To install it on a server that is
-already set up:
+repairs it. To install it on a server that is already set up:
 
 ```sh
 ssh ubuntu@YOUR_SERVER_IP
 sudo git -C /opt/bsms-web pull --ff-only
-sudo bash /opt/bsms-web/mac-api/deploy/bsms-guard.sh install
+sudo node /opt/bsms-web/mac-api/deploy/bsms-guard.js install
 ```
 
-Every minute the timer runs `bsms-guard.sh`. It asks the live address for a
+Every minute the timer runs `bsms-guard.js`. It asks the live address for a
 session and for one page through the proxy, the two things the Browser needs. If the
 service is stopped, it starts it. If the service runs but an answer is wrong,
 it pulls `dev1`, installs the packages and restarts the service. It stops

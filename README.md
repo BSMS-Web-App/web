@@ -3,9 +3,9 @@
 
   <h1>BSMS Web</h1>
 
-  <p><strong>A web platform for communication, gaming, and account management.</strong></p>
+  <p><strong>A web platform for communication, browsing, gaming, and account management.</strong></p>
 
-  <p>A centralized digital experience featuring messaging, user accounts, interactive games, and useful web tools.</p>
+  <p>One site for messaging, a web browser, games, countdowns, and the tools that keep the community running.</p>
 
   [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
   [![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js)](https://nodejs.org/)
@@ -20,137 +20,191 @@
 
 ## About
 
-**BSMS Web** is a full-stack web application that brings communication, account management, gaming, and other interactive features together in one platform.
+**BSMS Web** is a full-stack web application. It brings several features into one account and one look: messaging, a browser, games, countdowns, support, and administration.
 
-The production website is available at [bsms-web.com](https://bsms-web.com). Vercel serves the website frontend. The Node.js and Express application API runs as a separate service, while persistent application data and uploaded media are hosted by services on a Mac mini. The application API accesses the private database API through authenticated server-to-server requests routed over Cloudflare Tunnel.
+The production website is at [bsms-web.com](https://bsms-web.com). Vercel serves the pages. A Node.js and Express application API answers the site calls. A Mac mini holds the database, the uploaded media, and the Browser service. A Cloudflare Tunnel carries the public addresses to the Mac. A separate Cloudflare Worker serves the Cloud Reader.
 
 ## Features
 
-- **Accounts** — Account registration, authentication, sessions, and profile management.
-- **Chat** — Direct messages, group conversations, presence, media attachments, and voice calling.
-- **Voice Chat (Beta)** — Direct-message and group audio calls powered by self-hosted LiveKit and WebRTC.
-- **Games** — Browser-based games and cloud save synchronization.
-- **Countdowns and Events** — Countdown pages and event-related content.
-- **Administrative Tools** — Account administration, announcements, and moderation tools.
-- **Content Moderation** — Text checks using Glin Profanity and, when configured, OpenAI's Moderation API.
-- **Community Reporting and Support** — Bug reports, feature requests, and support conversations.
-- **Privacy Information** — Dedicated privacy and legal-information pages.
-- **Responsive Interface** — A web experience designed for desktop and mobile browsers.
+Every feature below is part of the repository. Each one is listed with the same weight.
+
+### Accounts and profiles
+
+Registration, sign-in, sessions, password change, and profile settings. Each account keeps its own name, picture, and play time. Profile pictures are uploaded through a signed upload flow.
+
+### Chat
+
+Direct messages and group conversations, with presence, message history, and file attachments. Chat has its own page at `/chat`, with the aliases `/c` and `/rooms`.
+
+### Voice chat (beta)
+
+Audio calls in direct messages and groups, using a self-hosted LiveKit server. The application API checks the session and the conversation membership, then gives a short-lived room token.
+
+### Browser (beta)
+
+A web browser inside the site at `/browser`. It has tabs, a history, bookmarks, a console panel, an engine choice, and internal `bsmsweb://` pages. DuckDuckGo is the default search engine. The Scramjet engine loads sites through the Mac API, and a classic engine is the fallback. A sign-in is required. Each account has its own cookies, site storage, history, and data count, with a 5 GB daily limit that resets at midnight Eastern time.
+
+### Cloud Reader
+
+A read-only reader served by a Cloudflare Worker at `reader.bsms-web.com`. It fetches allowlisted pages from the network edge. It does not run scripts, forms, or downloads.
+
+### Games
+
+A games list at `/g` and a player at `/game-player`. Games keep cloud saves and a play time count for the signed-in account.
+
+### Countdowns and events
+
+Countdown pages and event content, with a live timer and event details on the home page and the events page.
+
+### Announcements and updates
+
+Site announcements for the home page, plus an updates feed. Only administrators can post them. Each post goes through the text moderation check.
+
+### Support and reports
+
+Support conversations between a user and the team, plus bug reports and feature requests. Both use the same moderation check as chat.
+
+### User directory and presence
+
+A user list at `/users` with search, presence, and account lookups. Presence is shared with chat and with the games pages.
+
+### Administration
+
+An admin area for accounts, announcements, moderation, and site settings. Admin calls check the account role before they change data.
+
+### Content moderation
+
+Text checks run in `api/moderation.js`. Local Glin Profanity always runs. OpenAI Moderation is optional and runs only when its key is set. If no provider can run, the text is refused.
+
+### Legal and privacy pages
+
+Privacy, terms, and policy pages, with a legal-policy check that records acceptance for the signed-in account.
+
+### Developer portal
+
+A preview deployment portal at `dev.bsms-web.com/dev-portal/`. It signs in with GitHub, checks write access, lists the branches a developer may use, and starts deployments inside per-developer limits.
+
+### Error and offline pages
+
+Custom `401`, `404`, and offline pages, a service worker for cached navigation, and a connection monitor that shows the state of the API.
 
 ## Documentation
 
 | Document | Description |
 | --- | --- |
 | [Contributing Guide](CONTRIBUTING.md) | Branching rules, development workflow, and pull-request expectations. |
-| [GitHub Releases](https://github.com/BSMS-Web-App/web/releases) | Tagged website releases and their detailed release notes. |
-| [Security Policy](SECURITY.md) | Instructions for reporting security vulnerabilities responsibly. |
-| [Mac Database and Media API](mac-api/README.md) | Database API architecture, access model, persistence, and operations. |
-| [Voice Infrastructure](mac-api/voice/README.md) | LiveKit setup, network requirements, environment variables, and voice-call testing. |
-| [License](LICENSE) | The license governing the project's source code. |
-| [GitHub Releases](https://github.com/BSMS-Web-App/web/releases) | Published releases and their detailed release notes. |
-| [Issues](https://github.com/BSMS-Web-App/web/issues) | Report bugs, request features, and track known issues. |
-| [Pull Requests](https://github.com/BSMS-Web-App/web/pulls) | Review proposed changes and contribute improvements. |
+| [Security Policy](SECURITY.md) | How to report a security problem in private. |
+| [Mac Database, Media, and Browser API](mac-api/README.md) | Database API, media endpoints, Browser endpoints, and operations. |
+| [Voice Infrastructure](mac-api/voice/README.md) | LiveKit setup, network needs, environment variables, and call tests. |
+| [Server Deployment](mac-api/deploy/README.md) | Moving the API to a free server, with checks and a guard. |
+| [Cloud Reader Worker](worker/README.md) | Reader limits, secrets, and deployment. |
+| [Developer Portal](dev-portal/README.md) | Portal pages, API routes, branch access, and setup. |
+| [GitHub Releases](https://github.com/BSMS-Web-App/web/releases) | Tagged releases and their notes. |
+| [Issues](https://github.com/BSMS-Web-App/web/issues) | Bug reports, feature requests, and known problems. |
+| [Pull Requests](https://github.com/BSMS-Web-App/web/pulls) | Proposed changes under review. |
+| [License](LICENSE) | The license for this source code. |
 
 ## Technology Stack
 
 | Technology | Purpose |
 | --- | --- |
-| HTML, CSS, JavaScript | Browser frontend, page structure, styling, and client-side interactions |
-| Node.js | JavaScript runtime for the application API and supporting services |
-| Express 5 | Application API routing, middleware, and static page serving |
-| LiveKit Server SDK | Server-side creation of LiveKit access tokens and room management |
-| LiveKit Client SDK | Browser-side connection to voice rooms; loaded from jsDelivr |
-| LiveKit Server | Self-hosted real-time media server, deployed with Docker Compose |
-| WebRTC | Real-time audio transport between voice-call participants |
-| Mac-hosted JSON database API | Persistent application data, atomic updates, snapshots, and journaled writes |
-| Cloudflare Tunnel | Connectivity between public hostnames and private Mac-hosted services |
-| Cloudflare | DNS and tunnel infrastructure |
-| Vercel | Website frontend hosting and deployment |
-| Glin Profanity | Local profanity detection, including obfuscated text and multilingual checks |
-| OpenAI Moderation API | Optional server-side text moderation using the `omni-moderation-latest` model |
+| HTML, CSS, JavaScript | Pages, styles, and client-side behavior for every feature |
+| Node.js | Runtime for the application API and the Mac API |
+| Express 5 | Routing and middleware for both APIs |
+| Scramjet and Wisp (55GMS) | Browser engine and its WebSocket connection server, in `sj/` |
+| WebAssembly | Browser engine core, loaded in the frame |
+| JSON database with a journal | Persistent data in a snapshot plus a write-ahead journal |
+| Cloudflare Tunnel | Public addresses for the Mac services |
+| Cloudflare Workers | Cloud Reader at the network edge |
+| Vercel | Website hosting and preview deployments |
+| LiveKit and WebRTC | Voice call tokens and audio transport |
+| Glin Profanity | Local text check, with Unicode and leetspeak handling |
+| OpenAI Moderation API | Optional second text check, `omni-moderation-latest` |
+| GitHub OAuth and Vercel API | Developer portal sign-in and deployments |
 
-The repository's root `package.json` includes Express, Glin Profanity, Express Rate Limit, ipaddr.js, dotenv, and the LiveKit Server SDK. The Mac database API has its own package manifest. The browser voice client is loaded separately from jsDelivr rather than bundled into the root package.
+The root `package.json` holds Express, Glin Profanity, Express Rate Limit, ipaddr.js, dotenv, and the LiveKit Server SDK. The Mac API has its own package manifest. The voice client loads from jsDelivr.
 
 ## Production Architecture
 
-- **Website:** Vercel deploys and serves the production frontend at `https://bsms-web.com`.
-- **Application API:** Node.js and Express handle authentication, chat, moderation, voice-call orchestration, reports, announcements, and other API routes. The browser API origin is configured in `js/api-origin.js`.
-- **Database API:** The Mac mini hosts the persistent JSON database API on `127.0.0.1:4901`. Its public API hostname is `https://api.bsms-web.com`, routed through Cloudflare Tunnel.
-- **Media:** The Mac mini stores uploaded media. Public media is served through `https://media.bsms-web.com`; browser uploads use a short-lived signed upload-ticket flow.
-- **Persistence:** Database changes are stored in a JSON snapshot and a JSON Lines write-ahead journal. Media files are stored separately on persistent local storage.
-- **Voice:** The Express API authenticates participants and issues short-lived, room-scoped LiveKit tokens. The self-hosted LiveKit server handles WebRTC audio. The signaling/WebSocket endpoint is routed through the voice hostname; WebRTC media ports require direct network reachability and do not travel through an ordinary Cloudflare Tunnel HTTP route.
-- **Secrets:** Database, OpenAI, and LiveKit credentials belong only in server-side environment variables or private service configuration. Never put API keys in browser JavaScript, public Vercel variables, documentation, or committed files.
-- **Availability:** The Mac-hosted database, media, application API, and LiveKit services must remain online for the features that depend on them. Maintain verified backups of the database snapshot, journal, and media directory.
+- **Website:** Vercel serves the frontend at `https://bsms-web.com`. The API origin is set in `js/api-origin.js`.
+- **Application API:** Node.js and Express answer the site calls: accounts, chat, voice tokens, games, reports, announcements, support, portal, and moderation.
+- **Mac API:** the Mac mini runs one service on `127.0.0.1:4901`. It holds the database, the media, and the Browser proxy, and it answers `https://api.bsms-web.com`.
+- **Browser service:** the same Mac service gives the Browser its session, page tickets, connection tickets, usage, and site storage. The frame files come from `/sj`.
+- **Media:** the Mac stores uploads and serves public media at `https://media.bsms-web.com`.
+- **Persistence:** data lives in a JSON snapshot and a JSON Lines journal. The Browser keeps cookies, site storage, and data counts in `browser-state.json` next to the snapshot.
+- **Voice:** the application API issues room tokens. LiveKit carries the audio. The media ports need direct reach, so they do not use a normal tunnel route.
+- **Cloud Reader:** a Cloudflare Worker fetches allowlisted pages. It asks the Mac API only to check the session.
+- **Secrets:** database, OpenAI, LiveKit, portal, and reader keys belong in server-side environment variables. Never put them in browser code, public Vercel variables, or committed files.
 
-The database API is bound to loopback and is reached through the configured tunnel. Do not expose its local port directly to the public internet.
+The Mac API is bound to loopback. Do not open port 4901 to the public internet.
 
 ## Content Moderation
 
-Text moderation is centralized in `api/moderation.js` and is called by the chat, announcement, report, support, and profanity-filter API handlers.
+`api/moderation.js` is the only moderation entry point. Chat, announcements, reports, support, and the profanity filter all call it.
 
-The moderation pipeline combines two providers:
+Two providers can answer:
 
-1. **Glin Profanity** runs locally in the application API. Its configuration enables multilingual checks, Unicode normalization, leetspeak detection, severity information, and result caching.
-2. **OpenAI Moderation** is an optional external provider. When `OPENAI_API_KEY` is present in the application API's private environment, the server sends text to `https://api.openai.com/v1/moderations` using the `omni-moderation-latest` model.
+1. **Glin Profanity** runs inside the application API. It checks several languages, normalizes Unicode, and detects leetspeak.
+2. **OpenAI Moderation** runs only when `OPENAI_API_KEY` is set. The server sends the text to `https://api.openai.com/v1/moderations`.
 
-A submission is blocked when either available provider flags it. If one provider is unavailable, the other provider's result is used. If neither provider can run, the moderation function rejects the content rather than allowing unchecked text. OpenAI moderation is not active unless the server-side API key is configured.
-
-**Privacy and scope:** When OpenAI moderation is enabled, the text submitted for moderation is transmitted from the server to OpenAI's Moderation API. Do not place the OpenAI key in frontend code or expose it to the browser. The current moderation pipeline checks text fields; it does not inspect the contents of uploaded images, audio, video, or other attachments.
-
-The moderation model and provider behavior may change over time. Keep the configured API key private, monitor provider availability, and test moderation changes before deploying them.
-
-## Voice Chat
-
-Voice calling is currently labeled beta. Direct-message calls use an incoming-call flow: the caller waits while the recipient answers, and the call becomes active only after acceptance. Group-call behavior is managed by the same voice API but uses the group conversation's membership.
-
-The voice API checks authenticated sessions and conversation membership before issuing room access. LiveKit handles audio transport; the application API handles call invitations, call state, participant authorization, and room-token issuance.
-
-The LiveKit readiness check verifies that the server API can be reached. It does **not** prove that the router, firewall, or UDP media path is working. Test calls with at least two accounts and across different network types before treating voice calling as fully reliable. See the [Voice Infrastructure Guide](mac-api/voice/README.md) for setup and network requirements.
+A submission is blocked when either provider flags it. If one provider cannot run, the other result is used. If neither can run, the text is refused. When OpenAI is on, the text leaves the server, so keep the key private. The check reads text only. It does not read images, audio, or video.
 
 ## Domains and Routes
 
-- Production website: `https://bsms-web.com`
-- Chat page: `https://bsms-web.com/chat`
-- Chat aliases: `/c` and `/rooms` redirect to `/chat`.
-- Database API: `https://api.bsms-web.com`
-- Media: `https://media.bsms-web.com`
-
-Chat is a route on the main website, not a separate `chat.bsms-web.com` subdomain. The repository's redirects and application routes use URL paths. DNS records and domain assignments are managed in the hosting and DNS provider dashboards.
+| Address | Serves |
+| --- | --- |
+| `https://bsms-web.com` | Website home |
+| `/accounts` | Accounts and profiles (`/account` redirects here) |
+| `/chat` | Chat (`/c` and `/rooms` redirect here) |
+| `/browser` | Browser (beta) |
+| `/g` | Games list (`/games` redirects here) |
+| `/g/:slug` | Game player |
+| `/events` | Events |
+| `/countdown` | Countdown |
+| `/users` | User directory |
+| `/support` | Support and reports |
+| `/privacy`, `/terms` | Legal pages |
+| `https://api.bsms-web.com` | Mac API: database, media, Browser, `/sj` frame files, and `/wisp` |
+| `https://media.bsms-web.com` | Public media |
+| `https://voice.bsms-web.com` | LiveKit signaling |
+| `https://reader.bsms-web.com` | Cloud Reader |
+| `https://dev.bsms-web.com` | Developer portal |
 
 ## Environment Configuration
 
-The repository includes example environment files to document configuration names. They are templates only; replace placeholder values locally and keep real environment files out of Git.
+The repository includes `.env.example` and service example files. They are templates. Keep real environment files out of Git.
 
-Common server-side settings include:
+- **Application API:** `BSMS_WEB_API_URL`, `BSMS_WEB_API_KEY`, `APP_ALLOWED_ORIGINS`, `APP_HOST`, `APP_PORT`.
+- **Moderation:** `OPENAI_API_KEY` is optional. Without it, only the local check runs.
+- **Voice:** `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`.
+- **Developer portal:** `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `PORTAL_SESSION_SECRET`, `GITHUB_OAUTH_REDIRECT_URL`, `VERCEL_API_TOKEN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID`, `VERCEL_REPO_ID`, `VERCEL_PROJECT_NAME`, and the portal limits.
+- **Mac API:** `BSMS_WEB_API_KEY`, `BSMS_WEB_DATA_FILE`, `BSMS_WEB_MEDIA_DIR`, `BSMS_WEB_API_HOST`, `BSMS_WEB_API_PORT`, `BSMS_WEB_BROWSER_STATE_FILE`.
+- **Browser testing only:** `BSMS_WEB_BROWSER_OPEN=true` lets the Browser start without a sign-in. Leave it unset in production.
+- **Cloud Reader:** `BSMS_WEB_API_KEY`, `READER_SIGNING_SECRET`, `BSMS_WEB_API_URL`, and its origin list.
 
-- `BSMS_WEB_API_URL` and `BSMS_WEB_API_KEY` — connection to the private Mac database API.
-- `OPENAI_API_KEY` — optional OpenAI moderation provider key.
-- `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` — application API connection to the LiveKit service.
-- `APP_ALLOWED_ORIGINS` — allowlisted browser origins for the application API.
-
-Keep production, development, and preview credentials separate. Never expose private keys through frontend variables or browser requests. See the service-specific documentation for the full configuration and operational requirements.
+Keep production, preview, and development keys apart.
 
 ## Development and Contributions
 
-Development branches and preview deployments are used to test changes before they are merged into the production branch. Collaborators should work only on their assigned development branch. Preview deployments may use separate frontend or application API hostnames; those are development infrastructure, not production website addresses.
+Use a development branch. Preview deployments test a change before it reaches production. Preview hosts are development infrastructure, not public addresses.
 
-Before contributing:
+Before a pull request:
 
-1. Review existing issues and pull requests to avoid duplicating work.
-2. Explain the proposed change and its purpose.
-3. Keep changes focused and avoid unrelated modifications.
-4. Test affected functionality before submitting a pull request.
-5. Never include credentials, private user information, database exports, or other secrets.
+1. Read the open issues and pull requests, so you do not repeat work.
+2. Say what the change does and why.
+3. Keep the change small and on one topic.
+4. Test the feature you touched.
+5. Never commit keys, user data, or database exports.
 
-For security vulnerabilities, follow the instructions in [SECURITY.md](SECURITY.md) instead of opening a public issue.
+For a security problem, follow [SECURITY.md](SECURITY.md) and do not open a public issue.
 
 ## Security
 
-BSMS Web handles accounts, conversations, and other user-related data. Keep credentials server-side, restrict access to internal APIs, maintain verified backups, and report potential vulnerabilities privately using the process described in [SECURITY.md](SECURITY.md).
+BSMS Web keeps accounts, conversations, browsing data, and play records. Keep keys on the server, keep the Mac API on loopback, limit CORS to the site origins, back up the database and media, and report problems in private.
 
 ## License
 
-BSMS Web is distributed under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE).
+BSMS Web is released under the [GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE). The Browser engine files in `sj/vendor` come from 55GMS and keep their own AGPL-3.0 notice.
 
 ---
 
