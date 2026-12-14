@@ -91,6 +91,20 @@
       sendConsole('error', 'Unhandled promise: ' +
         (reason instanceof Error ? reason.message : String(reason)), '');
     });
+    // A request that comes back with an error code is an error too, such as a
+    // missing stream ticket.
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const target = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      try {
+        const response = await originalFetch(...args);
+        if (!response.ok) sendConsole('error', 'Request failed with ' + response.status + ': ' + target, '');
+        return response;
+      } catch (error) {
+        sendConsole('error', 'Request failed: ' + target + ' (' + (error && error.message) + ')', '');
+        throw error;
+      }
+    };
     // Failed files, such as a missing stream ticket, are errors too.
     window.addEventListener('error', event => {
       const target = event.target;

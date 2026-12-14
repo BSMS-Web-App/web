@@ -1602,6 +1602,20 @@
       addConsoleLine('error', 'Unhandled promise: ' + textOf(reason), '');
     });
 
+    // A request that comes back with an error code is an error too.
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const target = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      try {
+        const response = await originalFetch(...args);
+        if (!response.ok) addConsoleLine('error', 'Request failed with ' + response.status + ': ' + target, '');
+        return response;
+      } catch (error) {
+        addConsoleLine('error', 'Request failed: ' + target + ' (' + (error && error.message) + ')', '');
+        throw error;
+      }
+    };
+
     // The page's own console calls are shown too.
     for (const kind of ['error', 'warn']) {
       const original = console[kind].bind(console);
