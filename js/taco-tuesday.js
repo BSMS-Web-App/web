@@ -20,6 +20,8 @@
   var MAX_FALL_SECONDS = 8.5;
   var MIN_SIZE = 22;
   var MAX_SIZE = 48;
+  // Space kept clear on each side of the screen, so no taco sits on the edge.
+  var EDGE_GAP = 12;
 
   // Tuesday is day 2 in JavaScript's local-time day numbers.
   function isTuesday() {
@@ -68,13 +70,14 @@
     taco.className = 'bsms-taco';
     taco.textContent = '🌮';
     taco.setAttribute('aria-hidden', 'true');
-    taco.style.left = (Math.random() * 100).toFixed(2) + 'vw';
-    taco.style.fontSize = (MIN_SIZE + Math.random() * (MAX_SIZE - MIN_SIZE)).toFixed(0) + 'px';
+    var size = MIN_SIZE + Math.random() * (MAX_SIZE - MIN_SIZE);
+    taco.style.fontSize = size.toFixed(0) + 'px';
 
     var fallSeconds = MIN_FALL_SECONDS + Math.random() * (MAX_FALL_SECONDS - MIN_FALL_SECONDS);
     taco.style.animationDuration = fallSeconds.toFixed(2) + 's';
     taco.style.setProperty('--taco-spin', (Math.random() * 720 - 360).toFixed(0) + 'deg');
-    taco.style.setProperty('--taco-drift', (Math.random() * 120 - 60).toFixed(0) + 'px');
+    var drift = Math.random() * 120 - 60;
+    taco.style.setProperty('--taco-drift', drift.toFixed(0) + 'px');
     taco.style.opacity = (0.75 + Math.random() * 0.25).toFixed(2);
 
     taco.addEventListener('animationend', function () {
@@ -82,6 +85,17 @@
     });
 
     layer.appendChild(taco);
+
+    // Place the taco with its own width in mind. It may spin, and the spin
+    // pushes it out a little, so keep EDGE_GAP plus half the drift beyond that.
+    // The taco must stay inside the screen at the start and at the end of the fall.
+    var half = taco.offsetWidth / 2 || size / 2;
+    var swing = Math.ceil(Math.abs(drift) / 2);
+    var margin = Math.ceil(half) + swing + EDGE_GAP;
+    var maxLeft = layer.clientWidth - taco.offsetWidth - margin;
+    var minLeft = margin;
+    var left = maxLeft > minLeft ? minLeft + Math.random() * (maxLeft - minLeft) : layer.clientWidth / 2 - half;
+    taco.style.left = Math.max(0, Math.round(left)) + 'px';
   }
 
   function start() {
