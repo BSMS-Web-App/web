@@ -13,8 +13,10 @@
 
   var STYLE_ID = 'tacoTuesdayStyle';
   var LAYER_ID = 'tacoTuesdayLayer';
-  var MAX_TACOS = 14;
-  var SPAWN_MS = 1100;
+  var MAX_TACOS = 15;
+  // Each page load drops a random 10 to 15 tacos, spread over the first 5 seconds.
+  var MIN_TACOS = 10;
+  var MAX_TACOS_PER_LOAD = 15;
   var RUN_MS = 5000;
   var MIN_FALL_SECONDS = 4.5;
   var MAX_FALL_SECONDS = 8.5;
@@ -109,16 +111,19 @@
     layer.setAttribute('aria-hidden', 'true');
     document.body.appendChild(layer);
 
+    var total = MIN_TACOS + Math.floor(Math.random() * (MAX_TACOS_PER_LOAD - MIN_TACOS + 1));
+    var startedAt = Date.now();
     dropOne(layer);
-    var spawnTimer = window.setInterval(function () {
-      if (document.hidden) return;
-      dropOne(layer);
-    }, SPAWN_MS);
-
-    // Stop new tacos after RUN_MS. The ones already falling finish on their own.
-    window.setTimeout(function () {
-      window.clearInterval(spawnTimer);
-    }, RUN_MS);
+    for (var i = 1; i < total; i++) {
+      (function (index) {
+        // Spread the rest of the tacos across the 5 seconds, with a little jitter.
+        var spread = Math.floor(index * RUN_MS / total + Math.random() * 200);
+        var delay = Math.max(0, spread - (Date.now() - startedAt));
+        window.setTimeout(function () {
+          if (!document.hidden) dropOne(layer);
+        }, delay);
+      })(i);
+    }
   }
 
   if (document.readyState === 'loading') {
