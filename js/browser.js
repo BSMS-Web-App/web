@@ -24,6 +24,14 @@
   const MAX_TABS = 12;
   const MAX_HISTORY = 200;
   const MAX_BOOKMARKS = 40;
+  // Pages that start on the new tab page and the bookmark bar. The user can
+  // remove them like any saved page. The icons are loaded directly, so they
+  // must be working image URLs (chatgpt.com/favicon.ico is a 404).
+  const DEFAULT_BOOKMARKS = [
+    { url: 'https://www.apple.com/', title: 'Apple', icon: 'https://www.apple.com/favicon.ico' },
+    { url: 'https://chatgpt.com/', title: 'ChatGPT', icon: 'https://chatgpt.com/cdn/assets/startup-v2/optimized/assets/favicon-48x48.7d42b2e65f.png' },
+    { url: 'https://www.youtube.com/', title: 'YouTube', icon: 'https://www.youtube.com/s/desktop/b7a00249/img/favicon_32x32.png' }
+  ];
   const LOADING_SAFETY_MS = 30000;
 
   // The Browser's own pages. The address bar shows them as bsmsweb://<name>.
@@ -68,6 +76,7 @@
   const KEYS = {
     state: 'bsms_browser_state:' + owner,
     bookmarks: 'bsms_browser_bookmarks:' + owner,
+    seeded: 'bsms_browser_bookmarks_seeded:' + owner,
     history: 'bsms_browser_history:' + owner,
     settings: 'bsms_browser_settings:' + owner
   };
@@ -78,7 +87,7 @@
   let tabs = [];
   let activeId = null;
   let tabSeq = 0;
-  let bookmarks = readJson(KEYS.bookmarks, []);
+  let bookmarks = loadBookmarks();
   let history = readJson(KEYS.history, []);
   // DuckDuckGo is the first pick: it has no robot check, so a typed search
   // opens on the first try. The user can pick Google in Settings.
@@ -121,6 +130,27 @@
 
   function writeJson(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+  }
+
+  // A user who has never saved a page gets the default list once. A flag marks
+  // that the list was given, so a user who later removes every page keeps an
+  // empty list. A user who already saved a page keeps only their own pages.
+  function loadBookmarks() {
+    let saved = [];
+    let seeded = false;
+    try {
+      const raw = localStorage.getItem(KEYS.bookmarks);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) saved = parsed;
+      }
+      seeded = localStorage.getItem(KEYS.seeded) === '1';
+    } catch {}
+    if (seeded || saved.length > 0) return saved;
+    const defaults = DEFAULT_BOOKMARKS.map(item => Object.assign({ at: 0 }, item));
+    writeJson(KEYS.bookmarks, defaults);
+    try { localStorage.setItem(KEYS.seeded, '1'); } catch {}
+    return defaults;
   }
 
   /* ---------------------------------------------------------------- */
