@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  *
  * Taco Tuesday easter egg.
- * On Tuesdays, a light rain of tacos falls down the screen.
+ * On Tuesdays, a light rain of tacos falls down the screen for the first
+ * 5 seconds after each page load (a refresh starts it again).
  * Add ?taco=1 to the URL to see it on another day. Add ?taco=0 to turn it off.
  */
 (function () {
@@ -14,6 +15,7 @@
   var LAYER_ID = 'tacoTuesdayLayer';
   var MAX_TACOS = 14;
   var SPAWN_MS = 1100;
+  var RUN_MS = 5000;
   var MIN_FALL_SECONDS = 4.5;
   var MAX_FALL_SECONDS = 8.5;
   var MIN_SIZE = 22;
@@ -94,10 +96,15 @@
     document.body.appendChild(layer);
 
     dropOne(layer);
-    window.setInterval(function () {
+    var spawnTimer = window.setInterval(function () {
       if (document.hidden) return;
       dropOne(layer);
     }, SPAWN_MS);
+
+    // Stop new tacos after RUN_MS. The ones already falling finish on their own.
+    window.setTimeout(function () {
+      window.clearInterval(spawnTimer);
+    }, RUN_MS);
   }
 
   if (document.readyState === 'loading') {
